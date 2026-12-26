@@ -15,9 +15,9 @@ Aplikasi photobooth mandiri berbasis **Rust (Axum + Tokio + SQLite bundled)** de
 
 ## Persyaratan
 
-* **Linux / Debian / VPS** (rekomendasi: Debian 12/13 atau Instabox)
+* **Linux / Debian / VPS** (rekomendasi: Debian 12/13 atau Instabox), **macOS**, atau **Windows**
 * **Rust toolchain** (`rustc` & `cargo`)
-* `gcc` dan `pkg-config` (SQLite sudah `bundled`, tidak perlu `libsqlite3-dev`)
+* Compiler C (`gcc` / Xcode Command Line Tools / MSVC atau MinGW) — SQLite sudah `bundled`, tidak perlu `libsqlite3-dev`
 * **Browser modern** (Firefox / Chrome / Edge) di perangkat penjepret
 
 > **Catatan HTTPS untuk Kamera:** Browser modern memblokir `navigator.mediaDevices.getUserMedia()` pada `http://IP-VPS:8080` (kecuali `localhost`). Untuk penggunaan produksi lewat internet/IP publik, pasang reverse proxy HTTPS (misalnya Caddy atau Nginx + Let's Encrypt) di depan port `8080`.
@@ -26,7 +26,9 @@ Aplikasi photobooth mandiri berbasis **Rust (Axum + Tokio + SQLite bundled)** de
 
 ## Cara Instalasi dari GitHub
 
-### 1. Install Rust & dependency dasar (jika belum ada)
+### A. Linux / Debian / Ubuntu
+
+#### 1. Install Rust & dependency dasar (jika belum ada)
 
 ```bash
 sudo apt update && sudo apt install -y build-essential pkg-config git curl
@@ -34,26 +36,83 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 source "$HOME/.cargo/env"
 ```
 
-### 2. Clone repository dari GitHub
+#### 2. Clone repository dari GitHub
 
 ```bash
-git clone https://github.com/<USERNAME>/<REPO_RUSTBOOTH>.git rustbooth
+git clone https://github.com/reyyksy/rustbooth.git rustbooth
 cd rustbooth
 ```
 
-### 3. Beri izin eksekusi pada skrip
+#### 3. Beri izin eksekusi & jalankan
 
 ```bash
 chmod +x run.sh manage.sh
-```
-
-### 4. Jalankan RustBooth (auto-compile & setup admin pertama)
-
-```bash
 ./run.sh
 ```
 
-Saat dijalankan pertama kali, `./run.sh` akan:
+---
+
+### B. macOS
+
+#### 1. Install Xcode Command Line Tools & Rust (jika belum ada)
+
+```bash
+xcode-select --install
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+source "$HOME/.cargo/env"
+```
+
+#### 2. Clone & jalankan
+
+```bash
+git clone https://github.com/reyyksy/rustbooth.git rustbooth
+cd rustbooth
+chmod +x run.sh manage.sh
+./run.sh
+```
+
+---
+
+### C. Windows (PowerShell / CMD)
+
+#### 1. Install Rust & Git
+
+1. Install **Git for Windows** dari [git-scm.com](https://git-scm.com/).
+2. Install **Rust** lewat `rustup-init.exe` dari [rustup.rs](https://rustup.rs/).
+   * Jika memakai toolchain default (`msvc`), pastikan **Visual Studio Build Tools** (komponen *Desktop development with C++*) terinstal agar tidak muncul error `linker link.exe not found`.
+   * **Alternatif tanpa Visual Studio Build Tools (ringan):** gunakan toolchain GNU (`x86_64-pc-windows-gnu`):
+     ```powershell
+     rustup toolchain install stable-x86_64-pc-windows-gnu
+     rustup default stable-x86_64-pc-windows-gnu
+     ```
+
+#### 2. Clone & compile
+
+```powershell
+git clone https://github.com/reyyksy/rustbooth.git rustbooth
+cd rustbooth
+cargo build --release
+```
+
+#### 3. Buat akun Admin pertama & jalankan server
+
+```powershell
+.\target\release\rustbooth.exe set-admin admin passwordku
+.\target\release\rustbooth.exe
+```
+
+*(Opsional: jika ingin mengatur URL publik port `8081` di PowerShell sebelum menjalankan server:)*
+
+```powershell
+$env:RUSTBOOTH_PUBLIC_BASE_URL="http://<IP-LOKAL-PC>:8081"
+.\target\release\rustbooth.exe
+```
+
+> **Catatan Firewall Windows:** Saat dijalankan pertama kali, izinkan akses jaringan untuk `rustbooth.exe` (atau buka port **8080** dan **8081** di Windows Defender Firewall) agar HP tamu di Wi-Fi yang sama bisa membuka galeri dari hasil scan QR.
+
+---
+
+Saat dijalankan pertama kali lewat `./run.sh` (Linux/macOS), skrip akan:
 1. Mengecek ketersediaan `rustc` / `cargo`.
 2. Mengompilasi binary release ke `target/release/rustbooth`.
 3. Meminta username & password untuk akun **Admin** pertama.
