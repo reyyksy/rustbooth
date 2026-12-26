@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="id" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Login Operator — RustBooth</title>
+  <link rel="stylesheet" href="/assets/theme.css" />
+</head>
+<body>
+  <main class="auth-page">
+    <section class="card auth-card" aria-labelledby="login-title">
+      <div style="display:flex;align-items:center;gap:0.65rem;margin-bottom:1rem;">
+        <span class="brand-mark" id="brand-logo"></span>
+        <div>
+          <h1 id="login-title" style="margin:0;font-size:1.3rem;">RustBooth</h1>
+          <p style="margin:0;font-size:0.84rem;color:var(--text-muted);">Operator &amp; Capture Studio</p>
+        </div>
+      </div>
+
+      <div id="login-error" class="banner banner-danger" hidden>
+        <div class="banner-body">
+          <div class="banner-title">Login gagal</div>
+          <div id="login-error-msg">Username atau password salah.</div>
+        </div>
+      </div>
+
+      <form id="login-form" style="display:flex;flex-direction:column;gap:0.85rem;">
+        <div class="field">
+          <label for="username">Username</label>
+          <input class="input" id="username" name="username" type="text" autocomplete="username" required placeholder="admin" />
+        </div>
+        <div class="field">
+          <label for="password">Password</label>
+          <input class="input" id="password" name="password" type="password" autocomplete="current-password" required placeholder="••••••••" />
+        </div>
+        <button type="submit" class="btn btn-primary btn-lg" id="login-submit" style="width:100%;margin-top:0.25rem;">
+          Masuk ke Studio
+        </button>
+      </form>
+      <p style="margin:1rem 0 0;font-size:0.78rem;color:var(--text-muted);text-align:center;">
+        Port Operator terpisah dari Galeri Publik (8081).
+      </p>
+    </section>
+  </main>
+
+  <script src="/assets/common.js"></script>
+  <script>
+    RB.initTheme();
+    document.getElementById("brand-logo").innerHTML = RB.icon("aperture", 18);
+    document.getElementById("login-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const errBox = document.getElementById("login-error");
+      const errMsg = document.getElementById("login-error-msg");
+      const btn = document.getElementById("login-submit");
+      errBox.hidden = true;
+      btn.disabled = true;
+      btn.textContent = "Memeriksa...";
+      try {
+        const res = await fetch("/api/auth/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({
+            username: document.getElementById("username").value.trim(),
+            password: document.getElementById("password").value,
+          }),
+        });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          errMsg.textContent = data.error || "Username atau password tidak valid.";
+          errBox.hidden = false;
+          return;
+        }
+        window.location.href = "/";
+      } catch (err) {
+        errMsg.textContent = "Tidak dapat terhubung ke server operator.";
+        errBox.hidden = false;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Masuk ke Studio";
+      }
+    });
+  </script>
+</body>
+</html>

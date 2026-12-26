@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="id" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Daftar Sesi — RustBooth</title>
+  <link rel="stylesheet" href="/assets/theme.css" />
+</head>
+<body>
+  <header class="topbar" id="app-topbar"></header>
+  <main class="container">
+    <div class="page-header">
+      <div>
+        <h1>Sesi Foto</h1>
+        <p>Riwayat sesi yang sudah tersimpan di VPS lengkap dengan tautan QR Code galeri publik.</p>
+      </div>
+    </div>
+    <div class="session-cards-grid" id="sessions-grid"></div>
+  </main>
+  <script src="/assets/common.js"></script>
+  <script>
+    (async function () {
+      await RB.mountShell("sessions");
+      const grid = document.getElementById("sessions-grid");
+      const res = await RB.apiFetch("/api/sessions");
+      const list = await res.json();
+      if (!list.length) {
+        grid.innerHTML = `<div class="card" style="grid-column:1/-1;color:var(--text-muted);">Belum ada sesi foto yang tersimpan.</div>`;
+        return;
+      }
+      grid.innerHTML = list.map(s => `
+        <article class="card session-card">
+          <div class="session-thumb">
+            ${s.final_url ? `<img src="${RB.esc(s.final_url)}" alt="Hasil sesi ${RB.esc(s.session_code)}" />` : `<span>Tanpa preview</span>`}
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;">
+            <strong class="mono">#${RB.esc(s.session_code)}</strong>
+            <span class="badge">${RB.esc(s.status)}</span>
+          </div>
+          <div style="font-size:0.8rem;color:var(--text-muted);">${RB.formatDateID(s.created_at)} · ${RB.formatBytes(s.total_bytes || 0)}</div>
+          <div style="display:flex;gap:0.4rem;flex-wrap:wrap;margin-top:auto;">
+            <a class="btn btn-sm btn-primary" href="${RB.esc(s.public_url)}" target="_blank" rel="noopener">Galeri</a>
+            <button type="button" class="btn btn-sm" onclick="RB.copyText('${RB.esc(s.public_url)}')">Salin Link</button>
+          </div>
+        </article>
+      `).join("");
+    })();
+  </script>
+</body>
+</html>

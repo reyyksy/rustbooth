@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="id" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Pengaturan — RustBooth</title>
+  <link rel="stylesheet" href="/assets/theme.css" />
+</head>
+<body>
+  <header class="topbar" id="app-topbar"></header>
+  <main class="container">
+    <div class="page-header">
+      <div>
+        <h1>Pengaturan &amp; Storage</h1>
+        <p>Pantau penggunaan penyimpanan VPS, retensi sesi, dan konfigurasi URL publik galeri untuk QR Code.</p>
+      </div>
+    </div>
+
+    <div class="stats-grid" id="stats-grid"></div>
+
+    <section class="card" style="max-width:680px;">
+      <h2 class="card-title">Konfigurasi QR Code &amp; Default Sesi</h2>
+      <form id="settings-form" style="display:flex;flex-direction:column;gap:0.85rem;">
+        <div class="field">
+          <label for="s-public-url">URL Publik Galeri (Port 8081 / Tujuan QR Code)</label>
+          <input class="input" id="s-public-url" type="text" placeholder="https://8081-agrgkvavyhvpuqzr6fekvp7k7a.instabox.tech" />
+          <span class="field-hint">
+            Masukkan link forward port 8081 kamu. Semua QR Code baru akan mengarah ke <code>&lt;URL&gt;/p/&lt;token&gt;</code>.
+            <a id="s-open-8081" href="https://8081-agrgkvavyhvpuqzr6fekvp7k7a.instabox.tech" target="_blank" rel="noopener">Buka Port 8081 ↗</a>
+          </span>
+        </div>
+        <div class="form-grid">
+          <div class="field">
+            <label for="s-event">Nama Acara Default</label>
+            <input class="input" id="s-event" type="text" placeholder="RustBooth Session" />
+          </div>
+          <div class="field">
+            <label for="s-retention">Retensi Sesi (hari)</label>
+            <input class="input" id="s-retention" type="number" min="1" max="365" value="30" />
+          </div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:0.5rem;">
+          <button type="submit" class="btn btn-primary" id="btn-save-settings">Simpan Pengaturan</button>
+        </div>
+      </form>
+    </section>
+  </main>
+  <script src="/assets/common.js"></script>
+  <script>
+    (async function () {
+      await RB.mountShell("settings");
+
+      const statsRes = await RB.apiFetch("/api/storage/stats");
+      const st = await statsRes.json();
+      document.getElementById("stats-grid").innerHTML = `
+        <div class="stat-card"><div class="stat-label">Total Sesi</div><div class="stat-value">${st.session_count ?? 0}</div></div>
+        <div class="stat-card"><div class="stat-label">Total File</div><div class="stat-value">${st.file_count ?? 0}</div></div>
+        <div class="stat-card"><div class="stat-label">Pemakaian Disk</div><div class="stat-value">${RB.formatBytes(st.total_bytes || 0)}</div></div>
+        <div class="stat-card"><div class="stat-label">Port Aktif</div><div class="stat-value">8080 / 8081</div></div>
+      `;
+
+      const setRes = await RB.apiFetch("/api/settings");
+      if (setRes.ok) {
+        const s = await setRes.json();
+        document.getElementById("s-public-url").value = s.public_base_url || "";
+        document.getElementById("s-event").value = s.default_event_name || "RustBooth Session";
+        document.getElementById("s-retention").value = s.retention_days ?? 30;
+      }
+
+      document.getElementById("settings-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const btn = document.getElementById("btn-save-settings");
+        btn.disabled = true;
+        try {
+          const res = await RB.apiFetch("/api/settings", {
+            method: "PUT",
+            json: {
+              public_base_url: document.getElementById("s-public-url").value.trim(),
+              default_event_name: document.getElementById("s-event").value.trim() || "RustBooth Session",
+              default_countdown_sec: 3,
+              retention_days: Number(document.getElementById("s-retention").value) || 30,
+              gif_enabled_default: true,
+              auto_cleanup_enabled: true,
+            },
+          });
+          if (!res.ok) throw new Error("Gagal menyimpan pengaturan.");
+          RB.toast("Pengaturan disimpan!", "success");
+        } catch (err) {
+          RB.toast(err.message, "danger");
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

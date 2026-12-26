@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="id" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Template — RustBooth</title>
+  <link rel="stylesheet" href="/assets/theme.css" />
+</head>
+<body>
+  <header class="topbar" id="app-topbar"></header>
+  <main class="container">
+    <div class="page-header">
+      <div>
+        <h1>Template Layout</h1>
+        <p>Buat template sendiri, gandakan, edit warna &amp; slot foto, serta atur posisi/ukuran QR Code cetak.</p>
+      </div>
+      <div style="display:flex;gap:0.5rem;">
+        <button type="button" class="btn btn-primary" id="btn-new-template">+ Buat Template</button>
+      </div>
+    </div>
+
+    <div class="session-cards-grid" id="tpl-grid"></div>
+  </main>
+
+  <!-- Modal Create / Edit Template -->
+  <div class="modal-backdrop" id="tpl-modal" hidden>
+    <div class="modal" style="width:min(920px, 100%);">
+      <div class="modal-header">
+        <h2 id="tpl-modal-title">Buat Template Baru</h2>
+        <button type="button" class="btn btn-icon btn-ghost" id="btn-close-modal" aria-label="Tutup">&times;</button>
+      </div>
+
+      <div style="display:grid;grid-template-columns:minmax(0,1.2fr) minmax(240px,0.8fr);gap:1.1rem;align-items:start;">
+        <form id="tpl-form" style="display:flex;flex-direction:column;gap:0.75rem;">
+          <input type="hidden" id="tpl-id" />
+          <div class="form-grid">
+            <div class="field">
+              <label for="tpl-name">Nama Template</label>
+              <input class="input" id="tpl-name" required maxlength="80" placeholder="Strip Acara Kita" />
+            </div>
+            <div class="field">
+              <label for="tpl-category">Kategori</label>
+              <select class="select" id="tpl-category">
+                <option value="strip">Strip</option>
+                <option value="grid">Grid</option>
+                <option value="polaroid">Polaroid</option>
+                <option value="custom">Custom</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="tpl-desc">Deskripsi</label>
+            <input class="input" id="tpl-desc" placeholder="Deskripsi singkat template" />
+          </div>
+
+          <div class="form-grid-3">
+            <div class="field">
+              <label for="tpl-bg">Warna Background</label>
+              <input class="input" id="tpl-bg" type="color" value="#FAF9F5" />
+            </div>
+            <div class="field">
+              <label for="tpl-border">Warna Border</label>
+              <input class="input" id="tpl-border" type="color" value="#DED9CE" />
+            </div>
+            <div class="field">
+              <label for="tpl-border-w">Tebal Border (px)</label>
+              <input class="input" id="tpl-border-w" type="number" min="0" max="40" value="0" />
+            </div>
+          </div>
+
+          <div class="form-grid-3" id="slot-preset-row">
+            <div class="field">
+              <label for="tpl-preset">Preset Layout</label>
+              <select class="select" id="tpl-preset">
+                <option value="strip3">Strip 3 Foto</option>
+                <option value="strip4">Strip 4 Foto</option>
+                <option value="grid4">Grid 2×2 (4R)</option>
+                <option value="polaroid3">Polaroid 3 Foto</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="tpl-copies">Copy Cetak</label>
+              <select class="select" id="tpl-copies">
+                <option value="1">1 Copy</option>
+                <option value="2">2 Copy (Dual Strip)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="tpl-cut-guide">Garis Potong</label>
+              <select class="select" id="tpl-cut-guide">
+                <option value="false">Tidak</option>
+                <option value="true">Ya</option>
+              </select>
+            </div>
+          </div>
+
+          <div style="border-top:1px solid var(--border);padding-top:0.75rem;">
+            <div style="font-weight:600;font-size:0.9rem;margin-bottom:0.5rem;">Pengaturan QR Code (Cetak)</div>
+            <div class="switch-row">
+              <label for="tpl-qr-show">Tampilkan QR Code di lembar cetak</label>
+              <input type="checkbox" id="tpl-qr-show" checked />
+            </div>
+            <div class="form-grid-3">
+              <div class="field">
+                <label for="tpl-qr-mode">Posisi QR</label>
+                <select class="select" id="tpl-qr-mode">
+                  <option value="bottom-right">Bawah Kanan</option>
+                  <option value="bottom-center">Bawah Tengah</option>
+                  <option value="custom">Kustom (X, Y mm)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="tpl-qr-size">Ukuran QR (mm)</label>
+                <input class="input" id="tpl-qr-size" type="number" min="8" max="45" step="1" value="18" />
+              </div>
+              <div class="field">
+                <label for="tpl-qr-footer">Teks di bawah QR</label>
+                <input class="input" id="tpl-qr-footer" value="Scan QR" />
+              </div>
+            </div>
+            <div class="form-grid" id="qr-custom-xy" style="margin-top:0.5rem;">
+              <div class="field">
+                <label for="tpl-qr-x">QR X (mm)</label>
+                <input class="input" id="tpl-qr-x" type="number" min="0" max="150" step="0.5" value="76" />
+              </div>
+              <div class="field">
+                <label for="tpl-qr-y">QR Y (mm)</label>
+                <input class="input" id="tpl-qr-y" type="number" min="0" max="200" step="0.5" value="126" />
+              </div>
+            </div>
+          </div>
+
+          <div style="display:flex;justify-content:flex-end;gap:0.5rem;margin-top:0.5rem;">
+            <button type="button" class="btn" id="btn-cancel-modal">Batal</button>
+            <button type="submit" class="btn btn-primary" id="btn-save-tpl">Simpan Template</button>
+          </div>
+        </form>
+
+        <div>
+          <div style="font-size:0.84rem;font-weight:600;color:var(--text-secondary);margin-bottom:0.45rem;">Preview Template &amp; Posisi QR</div>
+          <div class="preview-canvas-wrap" style="min-height:300px;">
+            <canvas id="tpl-preview-canvas"></canvas>
+          </div>
+          <p style="font-size:0.76rem;color:var(--text-muted);margin:0.5rem 0 0;">
+            Kotak putus-putus menandakan posisi QR Code yang dihasilkan oleh VPS saat cetak.
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/assets/common.js"></script>
+  <script src="/assets/renderer.js"></script>
+  <script>
+    (async function () {
+      await RB.mountShell("templates");
+      const grid = document.getElementById("tpl-grid");
+      const modal = document.getElementById("tpl-modal");
+      const form = document.getElementById("tpl-form");
+      const previewCanvas = document.getElementById("tpl-preview-canvas");
+
+      let templates = [];
+      let editingSpec = null;
+
+      function buildPresetSpec(preset) {
+        if (preset === "strip4") {
+          return {
+            canvas: { width: 600, height: 1800, background: "#FAF9F5", border_color: "#DED9CE", border_width: 0, corner_radius: 0 },
+            slots: [0, 1, 2, 3].map(i => ({ label: `Foto ${i + 1}`, x: 40, y: 40 + i * 395, width: 520, height: 365, rotation: 0, radius: 12, fit: "cover", frame_width: 0 })),
+            texts: [{ text: "{event}", x: 300, y: 1650, size: 28, weight: "700", color: "#1A1918", align: "center" }],
+            print: { paper_width_mm: 101.6, paper_height_mm: 152.4, copies: 2, show_qr: true, qr_size_mm: 16, qr_x_mm: 30, qr_y_mm: 128, qr_position_mode: "bottom-center", background: "#FFFFFF", footer_text: "Scan QR", footer_color: "#3F3D39", show_cut_guide: true, show_session_code: true, margin_mm: 2, gap_mm: 2 },
+          };
+        }
+        if (preset === "grid4") {
+          return {
+            canvas: { width: 1200, height: 1800, background: "#FAF9F5", border_color: "#DED9CE", border_width: 0, corner_radius: 0 },
+            slots: [
+              { label: "Foto 1", x: 60, y: 80, width: 510, height: 680, rotation: 0, radius: 14, fit: "cover", frame_width: 0 },
+              { label: "Foto 2", x: 630, y: 80, width: 510, height: 680, rotation: 0, radius: 14, fit: "cover", frame_width: 0 },
+              { label: "Foto 3", x: 60, y: 810, width: 510, height: 680, rotation: 0, radius: 14, fit: "cover", frame_width: 0 },
+              { label: "Foto 4", x: 630, y: 810, width: 510, height: 680, rotation: 0, radius: 14, fit: "cover", frame_width: 0 },
+            ],
+            texts: [{ text: "{event}", x: 600, y: 1570, size: 40, weight: "700", color: "#1A1918", align: "center" }],
+            print: { paper_width_mm: 101.6, paper_height_mm: 152.4, copies: 1, show_qr: true, qr_size_mm: 18, qr_x_mm: 76, qr_y_mm: 126, qr_position_mode: "bottom-right", background: "#FFFFFF", footer_text: "Scan QR", footer_color: "#3F3D39", show_cut_guide: false, show_session_code: true, margin_mm: 0, gap_mm: 0 },
+          };
+        }
+        if (preset === "polaroid3") {
+          return {
+            canvas: { width: 1200, height: 1800, background: "#F3F1EA", border_color: "#DED9CE", border_width: 0, corner_radius: 0 },
+            slots: [
+              { label: "Foto 1", x: 160, y: 120, width: 880, height: 460, rotation: -1.5, radius: 6, fit: "cover", frame_width: 24, frame_color: "#FFFFFF" },
+              { label: "Foto 2", x: 160, y: 650, width: 880, height: 460, rotation: 1.5, radius: 6, fit: "cover", frame_width: 24, frame_color: "#FFFFFF" },
+              { label: "Foto 3", x: 160, y: 1180, width: 880, height: 460, rotation: -1, radius: 6, fit: "cover", frame_width: 24, frame_color: "#FFFFFF" },
+            ],
+            texts: [{ text: "{event}", x: 600, y: 1715, size: 34, weight: "700", color: "#1A1918", align: "center" }],
+            print: { paper_width_mm: 101.6, paper_height_mm: 152.4, copies: 1, show_qr: true, qr_size_mm: 18, qr_x_mm: 76, qr_y_mm: 126, qr_position_mode: "bottom-right", background: "#FFFFFF", footer_text: "Scan QR", footer_color: "#3F3D39", show_cut_guide: false, show_session_code: true, margin_mm: 0, gap_mm: 0 },
+          };
+        }
+        return {
+          canvas: { width: 600, height: 1800, background: "#FAF9F5", border_color: "#DED9CE", border_width: 0, corner_radius: 0 },
+          slots: [0, 1, 2].map(i => ({ label: `Foto ${i + 1}`, x: 45, y: 50 + i * 485, width: 510, height: 445, rotation: 0, radius: 14, fit: "cover", frame_width: 0 })),
+          texts: [{ text: "{event}", x: 300, y: 1580, size: 30, weight: "700", color: "#1A1918", align: "center" }],
+          print: { paper_width_mm: 101.6, paper_height_mm: 152.4, copies: 1, show_qr: true, qr_size_mm: 18, qr_x_mm: 36, qr_y_mm: 126, qr_position_mode: "bottom-center", background: "#FFFFFF", footer_text: "Scan QR", footer_color: "#3F3D39", show_cut_guide: false, show_session_code: true, margin_mm: 0, gap_mm: 0 },
+        };
+      }
+
+      function readFormIntoSpec() {
+        const spec = JSON.parse(JSON.stringify(editingSpec || buildPresetSpec(document.getElementById("tpl-preset").value)));
+        spec.canvas.background = document.getElementById("tpl-bg").value;
+        spec.canvas.border_color = document.getElementById("tpl-border").value;
+        spec.canvas.border_width = Number(document.getElementById("tpl-border-w").value) || 0;
+        spec.print = spec.print || { paper_width_mm: 101.6, paper_height_mm: 152.4, background: "#FFFFFF", show_session_code: true, margin_mm: 0, gap_mm: 0 };
+        spec.print.copies = Number(document.getElementById("tpl-copies").value) || 1;
+        spec.print.show_cut_guide = document.getElementById("tpl-cut-guide").value === "true";
+        spec.print.show_qr = document.getElementById("tpl-qr-show").checked;
+        spec.print.qr_position_mode = document.getElementById("tpl-qr-mode").value;
+        spec.print.qr_size_mm = Number(document.getElementById("tpl-qr-size").value) || 18;
+        spec.print.qr_x_mm = Number(document.getElementById("tpl-qr-x").value) || 0;
+        spec.print.qr_y_mm = Number(document.getElementById("tpl-qr-y").value) || 126;
+        spec.print.footer_text = document.getElementById("tpl-qr-footer").value;
+        return spec;
+      }
+
+      function updatePreview() {
+        const spec = readFormIntoSpec();
+        RBRenderer.renderPhotoCanvas(previewCanvas, spec, [], { showPrintQrGuide: true });
+      }
+
+      function openModal(tpl = null) {
+        modal.hidden = false;
+        const isEdit = !!tpl;
+        document.getElementById("tpl-modal-title").textContent = isEdit ? `Edit Template: ${tpl.name}` : "Buat Template Baru";
+        document.getElementById("tpl-id").value = isEdit ? tpl.id : "";
+        document.getElementById("tpl-name").value = isEdit ? tpl.name : "";
+        document.getElementById("tpl-desc").value = isEdit ? (tpl.description || "") : "";
+        document.getElementById("tpl-category").value = isEdit ? (tpl.category || "strip") : "strip";
+        document.getElementById("slot-preset-row").style.display = isEdit ? "grid" : "grid";
+        editingSpec = isEdit ? JSON.parse(JSON.stringify(tpl.spec)) : buildPresetSpec(document.getElementById("tpl-preset").value);
+
+        document.getElementById("tpl-bg").value = editingSpec.canvas.background || "#FAF9F5";
+        document.getElementById("tpl-border").value = editingSpec.canvas.border_color || "#DED9CE";
+        document.getElementById("tpl-border-w").value = editingSpec.canvas.border_width || 0;
+        const p = editingSpec.print || {};
+        document.getElementById("tpl-copies").value = String(p.copies || 1);
+        document.getElementById("tpl-cut-guide").value = p.show_cut_guide ? "true" : "false";
+        document.getElementById("tpl-qr-show").checked = p.show_qr !== false;
+        document.getElementById("tpl-qr-mode").value = p.qr_position_mode || "bottom-right";
+        document.getElementById("tpl-qr-size").value = p.qr_size_mm || 18;
+        document.getElementById("tpl-qr-x").value = p.qr_x_mm ?? 76;
+        document.getElementById("tpl-qr-y").value = p.qr_y_mm ?? 126;
+        document.getElementById("tpl-qr-footer").value = p.footer_text ?? "Scan QR";
+        updatePreview();
+      }
+
+      function closeModal() {
+        modal.hidden = true;
+      }
+
+      document.getElementById("btn-new-template").addEventListener("click", () => openModal(null));
+      document.getElementById("btn-close-modal").addEventListener("click", closeModal);
+      document.getElementById("btn-cancel-modal").addEventListener("click", closeModal);
+
+      document.getElementById("tpl-preset").addEventListener("change", (e) => {
+        if (!document.getElementById("tpl-id").value) {
+          editingSpec = buildPresetSpec(e.target.value);
+          updatePreview();
+        }
+      });
+
+      form.querySelectorAll("input, select").forEach(el => {
+        el.addEventListener("input", updatePreview);
+        el.addEventListener("change", updatePreview);
+      });
+
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const id = document.getElementById("tpl-id").value;
+        const payload = {
+          name: document.getElementById("tpl-name").value.trim(),
+          description: document.getElementById("tpl-desc").value.trim(),
+          category: document.getElementById("tpl-category").value,
+          spec: readFormIntoSpec(),
+        };
+        const btn = document.getElementById("btn-save-tpl");
+        btn.disabled = true;
+        try {
+          const url = id ? `/api/templates/${id}` : "/api/templates";
+          const method = id ? "PUT" : "POST";
+          const res = await RB.apiFetch(url, { method, json: payload });
+          if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.error || "Gagal menyimpan template.");
+          }
+          RB.toast(id ? "Template diperbarui!" : "Template baru dibuat!", "success");
+          closeModal();
+          await loadTemplates();
+        } catch (err) {
+          RB.toast(err.message, "danger");
+        } finally {
+          btn.disabled = false;
+        }
+      });
+
+      async function duplicateTemplate(id) {
+        const res = await RB.apiFetch(`/api/templates/${id}/duplicate`, { method: "POST" });
+        if (!res.ok) return RB.toast("Gagal menggandakan template.", "danger");
+        RB.toast("Template digandakan!", "success");
+        await loadTemplates();
+      }
+
+      async function deleteTemplate(id, name) {
+        if (!confirm(`Hapus template "${name}"?`)) return;
+        const res = await RB.apiFetch(`/api/templates/${id}`, { method: "DELETE" });
+        if (!res.ok) return RB.toast("Gagal menghapus template.", "danger");
+        RB.toast("Template dihapus.", "success");
+        await loadTemplates();
+      }
+
+      async function loadTemplates() {
+        const res = await RB.apiFetch("/api/templates");
+        templates = await res.json();
+        grid.innerHTML = "";
+        templates.forEach(t => {
+          const card = document.createElement("article");
+          card.className = "card session-card";
+          const wrap = document.createElement("div");
+          wrap.className = "session-thumb";
+          wrap.style.height = "240px";
+          const c = document.createElement("canvas");
+          c.style.maxHeight = "220px";
+          c.style.maxWidth = "100%";
+          RBRenderer.renderPhotoCanvas(c, t.spec, [], { showPrintQrGuide: true });
+          wrap.appendChild(c);
+          card.appendChild(wrap);
+
+          const meta = document.createElement("div");
+          meta.innerHTML = `
+            <div style="font-weight:600;">${RB.esc(t.name)}</div>
+            <div style="font-size:0.8rem;color:var(--text-muted);margin-top:0.15rem;">
+              ${t.spec.slots.length} slot · ${t.spec.print?.copies || 1} copy · QR: ${t.spec.print?.show_qr === false ? "Mati" : `${t.spec.print?.qr_size_mm || 18}mm`}
+            </div>
+          `;
+          card.appendChild(meta);
+
+          const actions = document.createElement("div");
+          actions.style.cssText = "display:flex;gap:0.4rem;flex-wrap:wrap;margin-top:auto;";
+          const btnEdit = document.createElement("button");
+          btnEdit.type = "button"; btnEdit.className = "btn btn-sm btn-primary"; btnEdit.textContent = "Edit / QR";
+          btnEdit.onclick = () => openModal(t);
+          const btnDup = document.createElement("button");
+          btnDup.type = "button"; btnDup.className = "btn btn-sm"; btnDup.textContent = "Gandakan";
+          btnDup.onclick = () => duplicateTemplate(t.id);
+          const btnDel = document.createElement("button");
+          btnDel.type = "button"; btnDel.className = "btn btn-sm btn-danger"; btnDel.textContent = "Hapus";
+          btnDel.onclick = () => deleteTemplate(t.id, t.name);
+          actions.append(btnEdit, btnDup, btnDel);
+          card.appendChild(actions);
+          grid.appendChild(card);
+        });
+      }
+
+      await loadTemplates();
+    })();
+  </script>
+</body>
+</html>
