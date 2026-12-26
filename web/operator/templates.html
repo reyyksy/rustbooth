@@ -3,304 +3,686 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Template — RustBooth</title>
+  <title>Template Editor — RustBooth</title>
   <link rel="stylesheet" href="/assets/theme.css" />
+  <style>
+    .editor-topbar {
+      display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:0.75rem;
+      margin-bottom:1rem; padding:0.75rem 1rem;
+      background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-lg);
+    }
+    .editor-topbar-left { display:flex; flex-wrap:wrap; align-items:center; gap:0.65rem; flex:1; min-width:260px; }
+    .studio-editor-grid {
+      display:grid;
+      grid-template-columns:320px minmax(0, 1fr) 300px;
+      gap:1rem;
+      align-items:start;
+    }
+    .panel-scroll {
+      max-height:calc(100vh - 205px);
+      overflow-y:auto;
+    }
+    .dropzone {
+      position:relative;
+      border:1.5px dashed var(--border-strong);
+      border-radius:var(--radius-md);
+      background:var(--bg-subtle);
+      padding:0.85rem;
+      text-align:center;
+      font-size:0.8rem;
+      color:var(--text-muted);
+      cursor:pointer;
+      transition:border-color 140ms ease, background 140ms ease;
+    }
+    .dropzone:hover, .dropzone.dragover {
+      border-color:var(--accent);
+      background:var(--accent-soft);
+      color:var(--text);
+    }
+    .asset-preview-row {
+      display:flex; align-items:center; gap:0.6rem;
+      margin-top:0.55rem; padding:0.45rem;
+      border-radius:var(--radius-sm); border:1px solid var(--border); background:var(--surface-elevated);
+    }
+    .asset-preview-row img {
+      width:44px; height:44px; object-fit:contain; border-radius:6px;
+      background:repeating-conic-gradient(#2A2926 0% 25%, #1A1918 0% 50%) 50% / 12px 12px;
+      flex-shrink:0;
+    }
+    .layer-toggle {
+      display:grid; grid-template-columns:1fr 1fr; gap:0.35rem; margin-top:0.5rem;
+    }
+    .layer-btn {
+      padding:0.42rem 0.5rem; border-radius:var(--radius-sm); border:1px solid var(--border);
+      background:var(--bg-subtle); color:var(--text-secondary); font-size:0.78rem; font-weight:600; cursor:pointer;
+    }
+    .layer-btn.active { background:var(--accent-soft); color:var(--accent); border-color:var(--accent); }
+
+    /* Interactive Stage */
+    .stage-card { padding:0.9rem; }
+    .stage-toolbar {
+      display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:0.5rem;
+      margin-bottom:0.75rem;
+    }
+    .stage-viewport {
+      background:repeating-conic-gradient(rgba(128,128,128,0.08) 0% 25%, transparent 0% 50%) 50% / 20px 20px, var(--bg-subtle);
+      border:1px solid var(--border);
+      border-radius:var(--radius-md);
+      min-height:520px;
+      max-height:76vh;
+      padding:1.25rem;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      overflow:auto;
+      user-select:none;
+    }
+    .canvas-overlay-host {
+      position:relative;
+      display:inline-block;
+      line-height:0;
+      box-shadow:var(--shadow-lg);
+      touch-action:none;
+    }
+    .canvas-overlay-host canvas {
+      display:block;
+      max-width:100%;
+      height:auto;
+    }
+    #interaction-layer {
+      position:absolute;
+      inset:0;
+      overflow:visible;
+      pointer-events:auto;
+    }
+    .el-box {
+      position:absolute;
+      border:2px solid transparent;
+      cursor:move;
+      box-sizing:border-box;
+      transition:border-color 80ms ease;
+    }
+    .el-box:hover {
+      border-color:rgba(217, 119, 87, 0.72);
+    }
+    .el-box.selected {
+      border-color:var(--accent);
+      box-shadow:0 0 0 1px rgba(0,0,0,0.45);
+      z-index:10;
+    }
+    .el-badge {
+      position:absolute;
+      top:4px; left:4px;
+      background:rgba(20,20,19,0.85);
+      color:#FAF9F5;
+      font-size:11px;
+      font-weight:700;
+      padding:2px 6px;
+      border-radius:4px;
+      line-height:1.2;
+      pointer-events:none;
+      white-space:nowrap;
+    }
+    .el-box.selected .el-badge {
+      background:var(--accent);
+      color:#141413;
+    }
+    .el-text-handle {
+      position:absolute;
+      transform:translate(-50%, -50%);
+      padding:4px 8px;
+      border-radius:6px;
+      border:1.5px dashed rgba(217, 119, 87, 0.7);
+      background:rgba(20, 20, 19, 0.25);
+      color:#FAF9F5;
+      font-size:11px;
+      font-weight:600;
+      line-height:1.1;
+      cursor:move;
+      white-space:nowrap;
+      box-sizing:border-box;
+    }
+    .el-text-handle.selected {
+      border-style:solid;
+      border-color:var(--accent);
+      background:rgba(217, 119, 87, 0.22);
+      z-index:12;
+    }
+    .resize-h {
+      position:absolute;
+      width:12px; height:12px;
+      border-radius:50%;
+      background:#FAF9F5;
+      border:2px solid var(--accent);
+      display:none;
+      z-index:15;
+    }
+    .el-box.selected .resize-h { display:block; }
+    .resize-h[data-h="nw"] { top:-6px; left:-6px; cursor:nwse-resize; }
+    .resize-h[data-h="ne"] { top:-6px; right:-6px; cursor:nesw-resize; }
+    .resize-h[data-h="sw"] { bottom:-6px; left:-6px; cursor:nesw-resize; }
+    .resize-h[data-h="se"] { bottom:-6px; right:-6px; cursor:nwse-resize; }
+
+    /* Sortable slot cards */
+    .reorder-item {
+      display:flex; align-items:center; gap:0.5rem;
+      padding:0.5rem 0.6rem;
+      border-radius:var(--radius-sm);
+      border:1px solid var(--border);
+      background:var(--bg-subtle);
+      margin-bottom:0.45rem;
+      cursor:pointer;
+    }
+    .reorder-item.selected { border-color:var(--accent); background:var(--accent-soft); }
+    .reorder-item.drag-over { border-color:var(--accent); border-style:dashed; }
+    .grip { color:var(--text-muted); cursor:grab; display:flex; align-items:center; }
+    .order-num {
+      width:24px; height:24px; border-radius:6px;
+      background:var(--surface-elevated); color:var(--accent);
+      display:grid; place-items:center; font-size:0.78rem; font-weight:700; flex-shrink:0;
+    }
+    .mini-btns { display:flex; gap:2px; margin-left:auto; }
+    .mini-btn {
+      width:26px; height:26px; border-radius:6px; border:1px solid var(--border);
+      background:var(--surface); color:var(--text-secondary);
+      display:grid; place-items:center; padding:0; cursor:pointer;
+    }
+    .mini-btn:hover:not(:disabled) { border-color:var(--accent); color:var(--text); }
+    .mini-btn:disabled { opacity:0.3; cursor:not-allowed; }
+    .token-chip {
+      padding:2px 7px; border-radius:999px; border:1px solid var(--border);
+      background:var(--bg-subtle); font-size:0.73rem; cursor:pointer; color:var(--text-secondary);
+    }
+    .token-chip:hover { border-color:var(--accent); color:var(--accent); }
+    .preset-grid { display:flex; flex-wrap:wrap; gap:0.35rem; margin-bottom:0.75rem; }
+
+    @media (max-width: 1180px) {
+      .studio-editor-grid { grid-template-columns:1fr 1fr; }
+      .stage-card { grid-column:1 / -1; order:-1; }
+      .panel-scroll { max-height:none; }
+    }
+    @media (max-width: 760px) {
+      .studio-editor-grid { grid-template-columns:1fr; }
+    }
+  </style>
 </head>
 <body>
   <header class="topbar" id="app-topbar"></header>
   <main class="container">
-    <div class="page-header">
-      <div>
-        <h1>Template Layout</h1>
-        <p>Buat template sendiri, gandakan, edit warna &amp; slot foto, serta atur posisi/ukuran QR Code cetak.</p>
-      </div>
-      <div style="display:flex;gap:0.5rem;">
+
+    <!-- VIEW 1: Template List -->
+    <section id="list-view">
+      <div class="page-header">
+        <div>
+          <h1>Template Layout</h1>
+          <p>Desain frame/border sendiri, upload overlay &amp; logo, atur urutan foto, posisi/ukuran lewat kursor, dan pengaturan cetak/QR.</p>
+        </div>
         <button type="button" class="btn btn-primary" id="btn-new-template">+ Buat Template</button>
       </div>
-    </div>
+      <div class="session-cards-grid" id="tpl-grid"></div>
+    </section>
 
-    <div class="session-cards-grid" id="tpl-grid"></div>
-  </main>
-
-  <!-- Modal Create / Edit Template -->
-  <div class="modal-backdrop" id="tpl-modal" hidden>
-    <div class="modal" style="width:min(920px, 100%);">
-      <div class="modal-header">
-        <h2 id="tpl-modal-title">Buat Template Baru</h2>
-        <button type="button" class="btn btn-icon btn-ghost" id="btn-close-modal" aria-label="Tutup">&times;</button>
-      </div>
-
-      <div style="display:grid;grid-template-columns:minmax(0,1.2fr) minmax(240px,0.8fr);gap:1.1rem;align-items:start;">
-        <form id="tpl-form" style="display:flex;flex-direction:column;gap:0.75rem;">
-          <input type="hidden" id="tpl-id" />
-          <div class="form-grid">
-            <div class="field">
-              <label for="tpl-name">Nama Template</label>
-              <input class="input" id="tpl-name" required maxlength="80" placeholder="Strip Acara Kita" />
-            </div>
-            <div class="field">
-              <label for="tpl-category">Kategori</label>
-              <select class="select" id="tpl-category">
-                <option value="strip">Strip</option>
-                <option value="grid">Grid</option>
-                <option value="polaroid">Polaroid</option>
-                <option value="custom">Custom</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="field">
-            <label for="tpl-desc">Deskripsi</label>
-            <input class="input" id="tpl-desc" placeholder="Deskripsi singkat template" />
-          </div>
-
-          <div class="form-grid-3">
-            <div class="field">
-              <label for="tpl-bg">Warna Background</label>
-              <input class="input" id="tpl-bg" type="color" value="#FAF9F5" />
-            </div>
-            <div class="field">
-              <label for="tpl-border">Warna Border</label>
-              <input class="input" id="tpl-border" type="color" value="#DED9CE" />
-            </div>
-            <div class="field">
-              <label for="tpl-border-w">Tebal Border (px)</label>
-              <input class="input" id="tpl-border-w" type="number" min="0" max="40" value="0" />
-            </div>
-          </div>
-
-          <div class="form-grid-3" id="slot-preset-row">
-            <div class="field">
-              <label for="tpl-preset">Preset Layout</label>
-              <select class="select" id="tpl-preset">
-                <option value="strip3">Strip 3 Foto</option>
-                <option value="strip4">Strip 4 Foto</option>
-                <option value="grid4">Grid 2×2 (4R)</option>
-                <option value="polaroid3">Polaroid 3 Foto</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="tpl-copies">Copy Cetak</label>
-              <select class="select" id="tpl-copies">
-                <option value="1">1 Copy</option>
-                <option value="2">2 Copy (Dual Strip)</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="tpl-cut-guide">Garis Potong</label>
-              <select class="select" id="tpl-cut-guide">
-                <option value="false">Tidak</option>
-                <option value="true">Ya</option>
-              </select>
-            </div>
-          </div>
-
-          <div style="border-top:1px solid var(--border);padding-top:0.75rem;">
-            <div style="font-weight:600;font-size:0.9rem;margin-bottom:0.5rem;">Pengaturan QR Code (Cetak)</div>
-            <div class="switch-row">
-              <label for="tpl-qr-show">Tampilkan QR Code di lembar cetak</label>
-              <input type="checkbox" id="tpl-qr-show" checked />
-            </div>
-            <div class="form-grid-3">
-              <div class="field">
-                <label for="tpl-qr-mode">Posisi QR</label>
-                <select class="select" id="tpl-qr-mode">
-                  <option value="bottom-right">Bawah Kanan</option>
-                  <option value="bottom-center">Bawah Tengah</option>
-                  <option value="custom">Kustom (X, Y mm)</option>
-                </select>
-              </div>
-              <div class="field">
-                <label for="tpl-qr-size">Ukuran QR (mm)</label>
-                <input class="input" id="tpl-qr-size" type="number" min="8" max="45" step="1" value="18" />
-              </div>
-              <div class="field">
-                <label for="tpl-qr-footer">Teks di bawah QR</label>
-                <input class="input" id="tpl-qr-footer" value="Scan QR" />
-              </div>
-            </div>
-            <div class="form-grid" id="qr-custom-xy" style="margin-top:0.5rem;">
-              <div class="field">
-                <label for="tpl-qr-x">QR X (mm)</label>
-                <input class="input" id="tpl-qr-x" type="number" min="0" max="150" step="0.5" value="76" />
-              </div>
-              <div class="field">
-                <label for="tpl-qr-y">QR Y (mm)</label>
-                <input class="input" id="tpl-qr-y" type="number" min="0" max="200" step="0.5" value="126" />
-              </div>
-            </div>
-          </div>
-
-          <div style="display:flex;justify-content:flex-end;gap:0.5rem;margin-top:0.5rem;">
-            <button type="button" class="btn" id="btn-cancel-modal">Batal</button>
-            <button type="submit" class="btn btn-primary" id="btn-save-tpl">Simpan Template</button>
-          </div>
-        </form>
-
-        <div>
-          <div style="font-size:0.84rem;font-weight:600;color:var(--text-secondary);margin-bottom:0.45rem;">Preview Template &amp; Posisi QR</div>
-          <div class="preview-canvas-wrap" style="min-height:300px;">
-            <canvas id="tpl-preview-canvas"></canvas>
-          </div>
-          <p style="font-size:0.76rem;color:var(--text-muted);margin:0.5rem 0 0;">
-            Kotak putus-putus menandakan posisi QR Code yang dihasilkan oleh VPS saat cetak.
-          </p>
+    <!-- VIEW 2: Interactive Template Editor -->
+    <section id="editor-view" hidden>
+      <div class="editor-topbar">
+        <div class="editor-topbar-left">
+          <button type="button" class="btn btn-sm" id="btn-back-list">← Kembali</button>
+          <input class="input" id="ed-name" placeholder="Nama template" maxlength="80" style="width:220px;font-weight:600;" />
+          <select class="select" id="ed-category" style="width:120px;">
+            <option value="strip">Strip</option>
+            <option value="grid">Grid</option>
+            <option value="polaroid">Polaroid</option>
+            <option value="custom">Custom</option>
+          </select>
+          <input class="input" id="ed-desc" placeholder="Deskripsi singkat..." style="flex:1;min-width:160px;" />
+        </div>
+        <div style="display:flex;gap:0.5rem;align-items:center;">
+          <span class="badge badge-warning" id="dirty-badge" hidden>Belum disimpan</span>
+          <button type="button" class="btn btn-primary" id="btn-save-tpl">Simpan Template</button>
         </div>
       </div>
-    </div>
-  </div>
+
+      <div class="studio-editor-grid">
+        <!-- LEFT PANEL: Assets / Slots / Texts / Print & QR -->
+        <aside class="card panel-scroll" style="padding:0.9rem;">
+          <div class="tabs" style="margin-bottom:0.75rem;">
+            <button type="button" class="tab-btn active" data-tab="design">Desain</button>
+            <button type="button" class="tab-btn" data-tab="slots">Slot</button>
+            <button type="button" class="tab-btn" data-tab="texts">Teks</button>
+            <button type="button" class="tab-btn" data-tab="print">Cetak/QR</button>
+          </div>
+
+          <!-- TAB: Design & Assets -->
+          <div id="tab-design">
+            <div class="form-grid" style="margin-bottom:0.65rem;">
+              <div class="field">
+                <label for="ed-w">Lebar (px)</label>
+                <input class="input" id="ed-w" type="number" min="200" max="4800" step="10" />
+              </div>
+              <div class="field">
+                <label for="ed-h">Tinggi (px)</label>
+                <input class="input" id="ed-h" type="number" min="200" max="4800" step="10" />
+              </div>
+            </div>
+            <div class="form-grid" style="margin-bottom:0.65rem;">
+              <div class="field">
+                <label for="ed-bg">Warna Dasar</label>
+                <input class="input" id="ed-bg" type="color" />
+              </div>
+              <div class="field">
+                <label for="ed-bg-end">Gradasi Bawah</label>
+                <div style="display:flex;gap:4px;">
+                  <input class="input" id="ed-bg-end" type="color" style="flex:1;" />
+                  <button type="button" class="btn btn-sm" id="btn-clear-grad" title="Matikan gradasi">&times;</button>
+                </div>
+              </div>
+            </div>
+            <div class="form-grid-3" style="margin-bottom:0.85rem;">
+              <div class="field">
+                <label for="ed-border-c">Warna Border</label>
+                <input class="input" id="ed-border-c" type="color" />
+              </div>
+              <div class="field">
+                <label for="ed-border-w">Tebal (px)</label>
+                <input class="input" id="ed-border-w" type="number" min="0" max="120" />
+              </div>
+              <div class="field">
+                <label for="ed-corner-r">Radius (px)</label>
+                <input class="input" id="ed-corner-r" type="number" min="0" max="200" />
+              </div>
+            </div>
+
+            <!-- Upload Overlay / Border -->
+            <div style="border-top:1px solid var(--border);padding-top:0.75rem;margin-bottom:0.85rem;">
+              <div style="font-weight:600;font-size:0.86rem;margin-bottom:0.4rem;">Border / Overlay Frame</div>
+              <div class="dropzone" id="dz-overlay">
+                Seret &amp; lepas file PNG/SVG/JPG/WEBP di sini<br/>atau <strong>klik untuk pilih file</strong>
+                <input type="file" id="in-overlay" accept=".png,.svg,.jpg,.jpeg,.webp,.gif,image/*" hidden />
+              </div>
+              <div class="asset-preview-row" id="ov-info" hidden>
+                <img id="ov-thumb" alt="Overlay" />
+                <div style="min-width:0;flex:1;font-size:0.77rem;">
+                  <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" id="ov-name">Overlay aktif</div>
+                  <div style="color:var(--text-muted);" id="ov-status">Terpasang</div>
+                </div>
+                <button type="button" class="btn btn-sm btn-danger" id="btn-rm-overlay" title="Hapus overlay">&times;</button>
+              </div>
+              <div style="margin-top:0.55rem;">
+                <label style="font-size:0.78rem;color:var(--text-secondary);">Posisi Layer Overlay</label>
+                <div class="layer-toggle">
+                  <button type="button" class="layer-btn" data-layer="under">Di Bawah Foto</button>
+                  <button type="button" class="layer-btn" data-layer="over">Di Atas Foto</button>
+                </div>
+              </div>
+              <div class="form-grid" style="margin-top:0.55rem;">
+                <div class="field">
+                  <label for="ed-ov-fit">Fit Overlay</label>
+                  <select class="select" id="ed-ov-fit">
+                    <option value="fill">Fill (Penuh)</option>
+                    <option value="cover">Cover (Crop)</option>
+                    <option value="contain">Contain (Utuh)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="ed-ov-opacity">Opacity (<span id="ov-op-val">100</span>%)</label>
+                  <input id="ed-ov-opacity" type="range" min="0" max="100" value="100" style="width:100%;margin-top:0.45rem;" />
+                </div>
+              </div>
+            </div>
+
+            <!-- Upload Logo -->
+            <div style="border-top:1px solid var(--border);padding-top:0.75rem;">
+              <div style="font-weight:600;font-size:0.86rem;margin-bottom:0.4rem;">Logo Template</div>
+              <div class="dropzone" id="dz-logo">
+                Seret &amp; lepas file logo di sini<br/>atau <strong>klik untuk pilih file</strong>
+                <input type="file" id="in-logo" accept=".png,.svg,.jpg,.jpeg,.webp,.gif,image/*" hidden />
+              </div>
+              <div class="asset-preview-row" id="lg-info" hidden>
+                <img id="lg-thumb" alt="Logo" />
+                <div style="min-width:0;flex:1;font-size:0.77rem;">
+                  <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" id="lg-name">Logo aktif</div>
+                  <div style="color:var(--text-muted);" id="lg-status">Geser di kanvas</div>
+                </div>
+                <button type="button" class="btn btn-sm btn-danger" id="btn-rm-logo" title="Hapus logo">&times;</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB: Photo Slots -->
+          <div id="tab-slots" hidden>
+            <div class="preset-grid">
+              <button type="button" class="btn btn-sm" data-preset="strip3">Strip 3</button>
+              <button type="button" class="btn btn-sm" data-preset="strip4">Strip 4</button>
+              <button type="button" class="btn btn-sm" data-preset="grid4">Grid 2×2</button>
+              <button type="button" class="btn btn-sm" data-preset="polaroid3">Polaroid 3</button>
+              <button type="button" class="btn btn-sm" data-preset="single">1 Foto</button>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-add-slot" style="width:100%;margin-bottom:0.65rem;">+ Tambah Slot Foto</button>
+            <p style="font-size:0.76rem;color:var(--text-muted);margin:0 0 0.5rem;">Seret ikon titik atau klik panah untuk mengurutkan giliran jepretan foto (#1, #2, ...).</p>
+            <div id="slots-list"></div>
+          </div>
+
+          <!-- TAB: Text Elements -->
+          <div id="tab-texts" hidden>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-add-text" style="width:100%;margin-bottom:0.65rem;">+ Tambah Elemen Teks</button>
+            <p style="font-size:0.76rem;color:var(--text-muted);margin:0 0 0.5rem;">Token dinamis: <code>{event}</code>, <code>{date}</code>, <code>{session_code}</code></p>
+            <div id="texts-list"></div>
+          </div>
+
+          <!-- TAB: Print & QR -->
+          <div id="tab-print" hidden>
+            <div class="field" style="margin-bottom:0.65rem;">
+              <label for="pr-paper">Preset Kertas</label>
+              <select class="select" id="pr-paper">
+                <option value="4R">4R (101.6 × 152.4 mm)</option>
+                <option value="2R">2R Strip (50.8 × 152.4 mm)</option>
+                <option value="A6">A6 (105 × 148 mm)</option>
+                <option value="A5">A5 (148 × 210 mm)</option>
+                <option value="custom">Kustom (mm)</option>
+              </select>
+            </div>
+            <div class="form-grid" style="margin-bottom:0.65rem;">
+              <div class="field">
+                <label for="pr-w">Lebar (mm)</label>
+                <input class="input" id="pr-w" type="number" step="0.1" min="20" max="450" />
+              </div>
+              <div class="field">
+                <label for="pr-h">Tinggi (mm)</label>
+                <input class="input" id="pr-h" type="number" step="0.1" min="20" max="600" />
+              </div>
+            </div>
+            <div class="form-grid-3" style="margin-bottom:0.65rem;">
+              <div class="field">
+                <label for="pr-copies">Copies</label>
+                <input class="input" id="pr-copies" type="number" min="1" max="8" />
+              </div>
+              <div class="field">
+                <label for="pr-margin">Margin</label>
+                <input class="input" id="pr-margin" type="number" min="0" max="30" step="0.5" />
+              </div>
+              <div class="field">
+                <label for="pr-gap">Gap</label>
+                <input class="input" id="pr-gap" type="number" min="0" max="20" step="0.5" />
+              </div>
+            </div>
+            <div class="field" style="margin-bottom:0.65rem;">
+              <label for="pr-bg">Warna Kertas</label>
+              <input class="input" id="pr-bg" type="color" />
+            </div>
+            <div class="switch-row">
+              <label for="pr-cut">Garis Potong (Cut Guide)</label>
+              <input type="checkbox" id="pr-cut" />
+            </div>
+            <div class="switch-row">
+              <label for="pr-code">Tampilkan Kode Sesi</label>
+              <input type="checkbox" id="pr-code" />
+            </div>
+
+            <div style="border-top:1px solid var(--border);margin-top:0.65rem;padding-top:0.75rem;">
+              <div style="font-weight:600;font-size:0.86rem;margin-bottom:0.35rem;">QR Code Cetak (VPS)</div>
+              <div class="switch-row">
+                <label for="pr-qr-show">Tampilkan QR Code di lembar cetak</label>
+                <input type="checkbox" id="pr-qr-show" />
+              </div>
+              <div class="form-grid" style="margin-bottom:0.55rem;">
+                <div class="field">
+                  <label for="pr-qr-mode">Posisi QR</label>
+                  <select class="select" id="pr-qr-mode">
+                    <option value="bottom-right">Bawah Kanan</option>
+                    <option value="bottom-center">Bawah Tengah</option>
+                    <option value="custom">Kustom (X, Y mm)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="pr-qr-size">Ukuran (mm)</label>
+                  <input class="input" id="pr-qr-size" type="number" min="8" max="60" step="1" />
+                </div>
+              </div>
+              <div class="form-grid" style="margin-bottom:0.55rem;">
+                <div class="field">
+                  <label for="pr-qr-x">QR X (mm)</label>
+                  <input class="input" id="pr-qr-x" type="number" min="0" max="400" step="0.5" />
+                </div>
+                <div class="field">
+                  <label for="pr-qr-y">QR Y (mm)</label>
+                  <input class="input" id="pr-qr-y" type="number" min="0" max="550" step="0.5" />
+                </div>
+              </div>
+              <div class="form-grid">
+                <div class="field">
+                  <label for="pr-footer">Label Bawah QR</label>
+                  <input class="input" id="pr-footer" placeholder="Scan QR" />
+                </div>
+                <div class="field">
+                  <label for="pr-footer-c">Warna Label</label>
+                  <input class="input" id="pr-footer-c" type="color" />
+                </div>
+              </div>
+            </div>
+          </div>
+        </aside>
+
+        <!-- CENTER STAGE: Interactive Canvas with Cursor Drag & Resize -->
+        <section class="card stage-card">
+          <div class="stage-toolbar">
+            <div class="chip-group">
+              <button type="button" class="chip active" id="mode-canvas">Kanvas Template</button>
+              <button type="button" class="chip" id="mode-print">Preview Cetak &amp; QR</button>
+            </div>
+            <div class="chip-group">
+              <button type="button" class="chip active" id="toggle-sample">Foto Contoh: ON</button>
+              <button type="button" class="chip" id="toggle-qr-guide">Garis QR: ON</button>
+            </div>
+          </div>
+
+          <div class="stage-viewport" id="stage-viewport">
+            <div class="canvas-overlay-host" id="canvas-host">
+              <canvas id="editor-canvas"></canvas>
+              <div id="interaction-layer"></div>
+            </div>
+          </div>
+          <p style="font-size:0.76rem;color:var(--text-muted);margin:0.55rem 0 0;text-align:center;">
+            Klik slot/teks/logo lalu <strong>geser dengan kursor</strong> untuk pindah posisi, atau tarik sudut untuk ubah ukuran. Gunakan tombol panah keyboard untuk geser presisi (tahan Shift = 10px).
+          </p>
+        </section>
+
+        <!-- RIGHT PANEL: Selected Element Inspector -->
+        <aside class="card panel-scroll" style="padding:0.9rem;">
+          <h2 class="card-title" id="insp-title">Properti Elemen</h2>
+          <div id="insp-body"></div>
+        </aside>
+      </div>
+    </section>
+
+  </main>
 
   <script src="/assets/common.js"></script>
   <script src="/assets/renderer.js"></script>
   <script>
     (async function () {
       await RB.mountShell("templates");
-      const grid = document.getElementById("tpl-grid");
-      const modal = document.getElementById("tpl-modal");
-      const form = document.getElementById("tpl-form");
-      const previewCanvas = document.getElementById("tpl-preview-canvas");
+
+      const listView = document.getElementById("list-view");
+      const editorView = document.getElementById("editor-view");
+      const tplGrid = document.getElementById("tpl-grid");
+      const edCanvas = document.getElementById("editor-canvas");
+      const interLayer = document.getElementById("interaction-layer");
+      const inspTitle = document.getElementById("insp-title");
+      const inspBody = document.getElementById("insp-body");
+      const dirtyBadge = document.getElementById("dirty-badge");
+
+      const PAPER_PRESETS = {
+        "4R": { w: 101.6, h: 152.4 },
+        "2R": { w: 50.8, h: 152.4 },
+        "A6": { w: 105, h: 148 },
+        "A5": { w: 148, h: 210 },
+      };
+
+      const uid = () => Math.random().toString(36).slice(2, 10);
 
       let templates = [];
-      let editingSpec = null;
+      let currentTplId = null;
+      let spec = null;
+      let selected = null; // { kind: "slot" | "text" | "logo", index?: number }
+      let stageMode = "canvas"; // "canvas" | "print"
+      let showSamplePhotos = true;
+      let showQrGuide = true;
+      let isDirty = false;
+
+      let overlayImg = null;
+      let overlayName = "";
+      let overlayUrl = null;
+      let pendingOverlayFile = null;
+      let pendingOverlayRemove = false;
+
+      let logoImg = null;
+      let logoName = "";
+      let logoUrl = null;
+      let pendingLogoFile = null;
+      let pendingLogoRemove = false;
+
+      let samplePhotos = [];
+      function ensureSamples(count) {
+        while (samplePhotos.length < count) {
+          samplePhotos.push(RBRenderer.createSamplePhoto(samplePhotos.length));
+        }
+      }
+
+      function markDirty(val = true) {
+        isDirty = val;
+        dirtyBadge.hidden = !val;
+      }
+
+      function normalizeSpec(s) {
+        const out = JSON.parse(JSON.stringify(s || buildPresetSpec("strip3")));
+        out.canvas = Object.assign({
+          width: 600, height: 1800, background: "#FAF9F5",
+          background_end: null, border_color: "#DED9CE", border_width: 0,
+          corner_radius: 0, overlay_layer: "over", overlay_fit: "fill", overlay_opacity: 1,
+        }, out.canvas || {});
+        out.slots = (out.slots || []).map((sl, i) => Object.assign({
+          id: sl.id || uid(), label: sl.label || `Foto ${i + 1}`,
+          x: 40, y: 40, width: 520, height: 400, rotation: 0, radius: 12,
+          fit: "cover", frame_width: 0, frame_color: "#FFFFFF",
+        }, sl));
+        out.texts = (out.texts || []).map(tx => Object.assign({
+          id: tx.id || uid(), text: "{event}", x: out.canvas.width / 2, y: out.canvas.height - 100,
+          size: 28, color: "#1A1918", font: "system-ui, -apple-system, sans-serif",
+          align: "center", weight: "700", letter_spacing: 0,
+        }, tx));
+        out.export = Object.assign({ format: "png", quality: 0.92, gif_enabled: true, gif_delay_ms: 550, gif_width: 480 }, out.export || {});
+        out.print = Object.assign({
+          paper_name: "4R", paper_width_mm: 101.6, paper_height_mm: 152.4,
+          copies: 1, show_qr: true, qr_size_mm: 18, qr_x_mm: 76, qr_y_mm: 126,
+          qr_position_mode: "bottom-right", background: "#FFFFFF",
+          footer_text: "Scan QR", footer_color: "#3F3D39", footer_y_mm: null,
+          show_cut_guide: false, show_session_code: true, margin_mm: 0, gap_mm: 0,
+        }, out.print || {});
+        return out;
+      }
 
       function buildPresetSpec(preset) {
         if (preset === "strip4") {
-          return {
-            canvas: { width: 600, height: 1800, background: "#FAF9F5", border_color: "#DED9CE", border_width: 0, corner_radius: 0 },
-            slots: [0, 1, 2, 3].map(i => ({ label: `Foto ${i + 1}`, x: 40, y: 40 + i * 395, width: 520, height: 365, rotation: 0, radius: 12, fit: "cover", frame_width: 0 })),
-            texts: [{ text: "{event}", x: 300, y: 1650, size: 28, weight: "700", color: "#1A1918", align: "center" }],
-            print: { paper_width_mm: 101.6, paper_height_mm: 152.4, copies: 2, show_qr: true, qr_size_mm: 16, qr_x_mm: 30, qr_y_mm: 128, qr_position_mode: "bottom-center", background: "#FFFFFF", footer_text: "Scan QR", footer_color: "#3F3D39", show_cut_guide: true, show_session_code: true, margin_mm: 2, gap_mm: 2 },
-          };
+          return normalizeSpec({
+            canvas: { width: 600, height: 1800, background: "#FAF9F5", border_color: "#DED9CE", border_width: 0, corner_radius: 0, overlay_layer: "over", overlay_fit: "fill", overlay_opacity: 1 },
+            slots: [0, 1, 2, 3].map(i => ({ id: uid(), label: `Foto ${i + 1}`, x: 40, y: 40 + i * 395, width: 520, height: 365, rotation: 0, radius: 12, fit: "cover", frame_width: 0, frame_color: "#FFFFFF" })),
+            texts: [{ id: uid(), text: "{event}", x: 300, y: 1655, size: 28, weight: "700", color: "#1A1918", align: "center" }],
+            print: { paper_name: "4R", paper_width_mm: 101.6, paper_height_mm: 152.4, copies: 2, show_qr: true, qr_size_mm: 16, qr_x_mm: 30, qr_y_mm: 128, qr_position_mode: "bottom-center", background: "#FFFFFF", footer_text: "Scan QR", footer_color: "#3F3D39", show_cut_guide: true, show_session_code: true, margin_mm: 2, gap_mm: 2 },
+          });
         }
         if (preset === "grid4") {
-          return {
-            canvas: { width: 1200, height: 1800, background: "#FAF9F5", border_color: "#DED9CE", border_width: 0, corner_radius: 0 },
+          return normalizeSpec({
+            canvas: { width: 1200, height: 1800, background: "#FAF9F5", border_color: "#DED9CE", border_width: 0, corner_radius: 0, overlay_layer: "over", overlay_fit: "fill", overlay_opacity: 1 },
             slots: [
-              { label: "Foto 1", x: 60, y: 80, width: 510, height: 680, rotation: 0, radius: 14, fit: "cover", frame_width: 0 },
-              { label: "Foto 2", x: 630, y: 80, width: 510, height: 680, rotation: 0, radius: 14, fit: "cover", frame_width: 0 },
-              { label: "Foto 3", x: 60, y: 810, width: 510, height: 680, rotation: 0, radius: 14, fit: "cover", frame_width: 0 },
-              { label: "Foto 4", x: 630, y: 810, width: 510, height: 680, rotation: 0, radius: 14, fit: "cover", frame_width: 0 },
+              { id: uid(), label: "Foto 1", x: 60, y: 80, width: 510, height: 680, rotation: 0, radius: 14, fit: "cover", frame_width: 0 },
+              { id: uid(), label: "Foto 2", x: 630, y: 80, width: 510, height: 680, rotation: 0, radius: 14, fit: "cover", frame_width: 0 },
+              { id: uid(), label: "Foto 3", x: 60, y: 810, width: 510, height: 680, rotation: 0, radius: 14, fit: "cover", frame_width: 0 },
+              { id: uid(), label: "Foto 4", x: 630, y: 810, width: 510, height: 680, rotation: 0, radius: 14, fit: "cover", frame_width: 0 },
             ],
-            texts: [{ text: "{event}", x: 600, y: 1570, size: 40, weight: "700", color: "#1A1918", align: "center" }],
-            print: { paper_width_mm: 101.6, paper_height_mm: 152.4, copies: 1, show_qr: true, qr_size_mm: 18, qr_x_mm: 76, qr_y_mm: 126, qr_position_mode: "bottom-right", background: "#FFFFFF", footer_text: "Scan QR", footer_color: "#3F3D39", show_cut_guide: false, show_session_code: true, margin_mm: 0, gap_mm: 0 },
-          };
+            texts: [{ id: uid(), text: "{event}", x: 600, y: 1580, size: 42, weight: "700", color: "#1A1918", align: "center" }],
+            print: { paper_name: "4R", paper_width_mm: 101.6, paper_height_mm: 152.4, copies: 1, show_qr: true, qr_size_mm: 18, qr_x_mm: 76, qr_y_mm: 126, qr_position_mode: "bottom-right", background: "#FFFFFF", footer_text: "Scan QR", footer_color: "#3F3D39", show_cut_guide: false, show_session_code: true, margin_mm: 0, gap_mm: 0 },
+          });
         }
         if (preset === "polaroid3") {
-          return {
-            canvas: { width: 1200, height: 1800, background: "#F3F1EA", border_color: "#DED9CE", border_width: 0, corner_radius: 0 },
+          return normalizeSpec({
+            canvas: { width: 1200, height: 1800, background: "#F3F1EA", border_color: "#DED9CE", border_width: 0, corner_radius: 0, overlay_layer: "over", overlay_fit: "fill", overlay_opacity: 1 },
             slots: [
-              { label: "Foto 1", x: 160, y: 120, width: 880, height: 460, rotation: -1.5, radius: 6, fit: "cover", frame_width: 24, frame_color: "#FFFFFF" },
-              { label: "Foto 2", x: 160, y: 650, width: 880, height: 460, rotation: 1.5, radius: 6, fit: "cover", frame_width: 24, frame_color: "#FFFFFF" },
-              { label: "Foto 3", x: 160, y: 1180, width: 880, height: 460, rotation: -1, radius: 6, fit: "cover", frame_width: 24, frame_color: "#FFFFFF" },
+              { id: uid(), label: "Foto 1", x: 160, y: 120, width: 880, height: 460, rotation: -1.5, radius: 6, fit: "cover", frame_width: 24, frame_color: "#FFFFFF" },
+              { id: uid(), label: "Foto 2", x: 160, y: 650, width: 880, height: 460, rotation: 1.5, radius: 6, fit: "cover", frame_width: 24, frame_color: "#FFFFFF" },
+              { id: uid(), label: "Foto 3", x: 160, y: 1180, width: 880, height: 460, rotation: -1, radius: 6, fit: "cover", frame_width: 24, frame_color: "#FFFFFF" },
             ],
-            texts: [{ text: "{event}", x: 600, y: 1715, size: 34, weight: "700", color: "#1A1918", align: "center" }],
-            print: { paper_width_mm: 101.6, paper_height_mm: 152.4, copies: 1, show_qr: true, qr_size_mm: 18, qr_x_mm: 76, qr_y_mm: 126, qr_position_mode: "bottom-right", background: "#FFFFFF", footer_text: "Scan QR", footer_color: "#3F3D39", show_cut_guide: false, show_session_code: true, margin_mm: 0, gap_mm: 0 },
-          };
+            texts: [{ id: uid(), text: "{event}", x: 600, y: 1715, size: 36, weight: "700", color: "#1A1918", align: "center" }],
+            print: { paper_name: "4R", paper_width_mm: 101.6, paper_height_mm: 152.4, copies: 1, show_qr: true, qr_size_mm: 18, qr_x_mm: 76, qr_y_mm: 126, qr_position_mode: "bottom-right", background: "#FFFFFF", footer_text: "Scan QR", footer_color: "#3F3D39", show_cut_guide: false, show_session_code: true, margin_mm: 0, gap_mm: 0 },
+          });
         }
-        return {
-          canvas: { width: 600, height: 1800, background: "#FAF9F5", border_color: "#DED9CE", border_width: 0, corner_radius: 0 },
-          slots: [0, 1, 2].map(i => ({ label: `Foto ${i + 1}`, x: 45, y: 50 + i * 485, width: 510, height: 445, rotation: 0, radius: 14, fit: "cover", frame_width: 0 })),
-          texts: [{ text: "{event}", x: 300, y: 1580, size: 30, weight: "700", color: "#1A1918", align: "center" }],
-          print: { paper_width_mm: 101.6, paper_height_mm: 152.4, copies: 1, show_qr: true, qr_size_mm: 18, qr_x_mm: 36, qr_y_mm: 126, qr_position_mode: "bottom-center", background: "#FFFFFF", footer_text: "Scan QR", footer_color: "#3F3D39", show_cut_guide: false, show_session_code: true, margin_mm: 0, gap_mm: 0 },
-        };
-      }
-
-      function readFormIntoSpec() {
-        const spec = JSON.parse(JSON.stringify(editingSpec || buildPresetSpec(document.getElementById("tpl-preset").value)));
-        spec.canvas.background = document.getElementById("tpl-bg").value;
-        spec.canvas.border_color = document.getElementById("tpl-border").value;
-        spec.canvas.border_width = Number(document.getElementById("tpl-border-w").value) || 0;
-        spec.print = spec.print || { paper_width_mm: 101.6, paper_height_mm: 152.4, background: "#FFFFFF", show_session_code: true, margin_mm: 0, gap_mm: 0 };
-        spec.print.copies = Number(document.getElementById("tpl-copies").value) || 1;
-        spec.print.show_cut_guide = document.getElementById("tpl-cut-guide").value === "true";
-        spec.print.show_qr = document.getElementById("tpl-qr-show").checked;
-        spec.print.qr_position_mode = document.getElementById("tpl-qr-mode").value;
-        spec.print.qr_size_mm = Number(document.getElementById("tpl-qr-size").value) || 18;
-        spec.print.qr_x_mm = Number(document.getElementById("tpl-qr-x").value) || 0;
-        spec.print.qr_y_mm = Number(document.getElementById("tpl-qr-y").value) || 126;
-        spec.print.footer_text = document.getElementById("tpl-qr-footer").value;
-        return spec;
-      }
-
-      function updatePreview() {
-        const spec = readFormIntoSpec();
-        RBRenderer.renderPhotoCanvas(previewCanvas, spec, [], { showPrintQrGuide: true });
-      }
-
-      function openModal(tpl = null) {
-        modal.hidden = false;
-        const isEdit = !!tpl;
-        document.getElementById("tpl-modal-title").textContent = isEdit ? `Edit Template: ${tpl.name}` : "Buat Template Baru";
-        document.getElementById("tpl-id").value = isEdit ? tpl.id : "";
-        document.getElementById("tpl-name").value = isEdit ? tpl.name : "";
-        document.getElementById("tpl-desc").value = isEdit ? (tpl.description || "") : "";
-        document.getElementById("tpl-category").value = isEdit ? (tpl.category || "strip") : "strip";
-        document.getElementById("slot-preset-row").style.display = isEdit ? "grid" : "grid";
-        editingSpec = isEdit ? JSON.parse(JSON.stringify(tpl.spec)) : buildPresetSpec(document.getElementById("tpl-preset").value);
-
-        document.getElementById("tpl-bg").value = editingSpec.canvas.background || "#FAF9F5";
-        document.getElementById("tpl-border").value = editingSpec.canvas.border_color || "#DED9CE";
-        document.getElementById("tpl-border-w").value = editingSpec.canvas.border_width || 0;
-        const p = editingSpec.print || {};
-        document.getElementById("tpl-copies").value = String(p.copies || 1);
-        document.getElementById("tpl-cut-guide").value = p.show_cut_guide ? "true" : "false";
-        document.getElementById("tpl-qr-show").checked = p.show_qr !== false;
-        document.getElementById("tpl-qr-mode").value = p.qr_position_mode || "bottom-right";
-        document.getElementById("tpl-qr-size").value = p.qr_size_mm || 18;
-        document.getElementById("tpl-qr-x").value = p.qr_x_mm ?? 76;
-        document.getElementById("tpl-qr-y").value = p.qr_y_mm ?? 126;
-        document.getElementById("tpl-qr-footer").value = p.footer_text ?? "Scan QR";
-        updatePreview();
-      }
-
-      function closeModal() {
-        modal.hidden = true;
-      }
-
-      document.getElementById("btn-new-template").addEventListener("click", () => openModal(null));
-      document.getElementById("btn-close-modal").addEventListener("click", closeModal);
-      document.getElementById("btn-cancel-modal").addEventListener("click", closeModal);
-
-      document.getElementById("tpl-preset").addEventListener("change", (e) => {
-        if (!document.getElementById("tpl-id").value) {
-          editingSpec = buildPresetSpec(e.target.value);
-          updatePreview();
+        if (preset === "single") {
+          return normalizeSpec({
+            canvas: { width: 1200, height: 1800, background: "#141413", border_color: "#DED9CE", border_width: 0, corner_radius: 0, overlay_layer: "over", overlay_fit: "fill", overlay_opacity: 1 },
+            slots: [{ id: uid(), label: "Foto 1", x: 80, y: 80, width: 1040, height: 1420, rotation: 0, radius: 18, fit: "cover", frame_width: 0 }],
+            texts: [{ id: uid(), text: "{event} · {date}", x: 600, y: 1600, size: 36, weight: "700", color: "#FAF9F5", align: "center" }],
+            print: { paper_name: "4R", paper_width_mm: 101.6, paper_height_mm: 152.4, copies: 1, show_qr: true, qr_size_mm: 18, qr_x_mm: 76, qr_y_mm: 126, qr_position_mode: "bottom-right", background: "#FFFFFF", footer_text: "Scan QR", footer_color: "#3F3D39", show_cut_guide: false, show_session_code: true, margin_mm: 0, gap_mm: 0 },
+          });
         }
-      });
+        return normalizeSpec({
+          canvas: { width: 600, height: 1800, background: "#FAF9F5", border_color: "#DED9CE", border_width: 0, corner_radius: 0, overlay_layer: "over", overlay_fit: "fill", overlay_opacity: 1 },
+          slots: [0, 1, 2].map(i => ({ id: uid(), label: `Foto ${i + 1}`, x: 45, y: 50 + i * 485, width: 510, height: 445, rotation: 0, radius: 14, fit: "cover", frame_width: 0, frame_color: "#FFFFFF" })),
+          texts: [{ id: uid(), text: "{event}", x: 300, y: 1590, size: 30, weight: "700", color: "#1A1918", align: "center" }],
+          print: { paper_name: "4R", paper_width_mm: 101.6, paper_height_mm: 152.4, copies: 1, show_qr: true, qr_size_mm: 18, qr_x_mm: 36, qr_y_mm: 126, qr_position_mode: "bottom-center", background: "#FFFFFF", footer_text: "Scan QR", footer_color: "#3F3D39", show_cut_guide: false, show_session_code: true, margin_mm: 0, gap_mm: 0 },
+        });
+      }
 
-      form.querySelectorAll("input, select").forEach(el => {
-        el.addEventListener("input", updatePreview);
-        el.addEventListener("change", updatePreview);
-      });
+      // ---- LIST VIEW ----
+      async function loadTemplates() {
+        const res = await RB.apiFetch("/api/templates");
+        templates = await res.json();
+        tplGrid.innerHTML = "";
+        for (const t of templates) {
+          const card = document.createElement("article");
+          card.className = "card session-card";
+          const wrap = document.createElement("div");
+          wrap.className = "session-thumb";
+          wrap.style.height = "240px";
+          wrap.style.cursor = "pointer";
+          const c = document.createElement("canvas");
+          c.style.maxHeight = "220px";
+          c.style.maxWidth = "100%";
+          const [ov, lg] = await Promise.all([
+            t.overlay_url ? RBRenderer.loadImage(t.overlay_url) : Promise.resolve(null),
+            t.logo_url ? RBRenderer.loadImage(t.logo_url) : Promise.resolve(null),
+          ]);
+          RBRenderer.renderPhotoCanvas(c, normalizeSpec(t.spec), [], { showPrintQrGuide: true, overlayImg: ov, logoImg: lg });
+          wrap.appendChild(c);
+          wrap.onclick = () => openEditor(t);
+          card.appendChild(wrap);
 
-      form.addEventListener("submit", async (e) => {
-        e.preventDefault();
-        const id = document.getElementById("tpl-id").value;
-        const payload = {
-          name: document.getElementById("tpl-name").value.trim(),
-          description: document.getElementById("tpl-desc").value.trim(),
-          category: document.getElementById("tpl-category").value,
-          spec: readFormIntoSpec(),
-        };
-        const btn = document.getElementById("btn-save-tpl");
-        btn.disabled = true;
-        try {
-          const url = id ? `/api/templates/${id}` : "/api/templates";
-          const method = id ? "PUT" : "POST";
-          const res = await RB.apiFetch(url, { method, json: payload });
-          if (!res.ok) {
-            const err = await res.json().catch(() => ({}));
-            throw new Error(err.error || "Gagal menyimpan template.");
-          }
-          RB.toast(id ? "Template diperbarui!" : "Template baru dibuat!", "success");
-          closeModal();
-          await loadTemplates();
-        } catch (err) {
-          RB.toast(err.message, "danger");
-        } finally {
-          btn.disabled = false;
+          const meta = document.createElement("div");
+          meta.innerHTML = `
+            <div style="font-weight:600;display:flex;justify-content:space-between;align-items:center;gap:0.4rem;">
+              <span>${RB.esc(t.name)}</span>
+              ${t.overlay_url ? `<span class="badge badge-accent" style="font-size:0.68rem;">Overlay</span>` : ""}
+            </div>
+            <div style="font-size:0.79rem;color:var(--text-muted);margin-top:0.2rem;">
+              ${t.spec.canvas.width}×${t.spec.canvas.height} · ${t.spec.slots.length} slot · ${t.spec.print?.copies || 1} copy · QR: ${t.spec.print?.show_qr === false ? "Mati" : `${t.spec.print?.qr_size_mm || 18}mm`}
+            </div>
+          `;
+          card.appendChild(meta);
+
+          const actions = document.createElement("div");
+          actions.style.cssText = "display:flex;gap:0.4rem;flex-wrap:wrap;margin-top:auto;";
+          const bEdit = document.createElement("button");
+          bEdit.type = "button"; bEdit.className = "btn btn-sm btn-primary"; bEdit.textContent = "Edit Studio";
+          bEdit.onclick = () => openEditor(t);
+          const bDup = document.createElement("button");
+          bDup.type = "button"; bDup.className = "btn btn-sm"; bDup.textContent = "Gandakan";
+          bDup.onclick = () => duplicateTemplate(t.id);
+          const bDel = document.createElement("button");
+          bDel.type = "button"; bDel.className = "btn btn-sm btn-danger"; bDel.textContent = "Hapus";
+          bDel.onclick = () => deleteTemplate(t.id, t.name);
+          actions.append(bEdit, bDup, bDel);
+          card.appendChild(actions);
+          tplGrid.appendChild(card);
         }
-      });
+      }
 
       async function duplicateTemplate(id) {
         const res = await RB.apiFetch(`/api/templates/${id}/duplicate`, { method: "POST" });
@@ -317,48 +699,905 @@
         await loadTemplates();
       }
 
-      async function loadTemplates() {
-        const res = await RB.apiFetch("/api/templates");
-        templates = await res.json();
-        grid.innerHTML = "";
-        templates.forEach(t => {
-          const card = document.createElement("article");
-          card.className = "card session-card";
-          const wrap = document.createElement("div");
-          wrap.className = "session-thumb";
-          wrap.style.height = "240px";
-          const c = document.createElement("canvas");
-          c.style.maxHeight = "220px";
-          c.style.maxWidth = "100%";
-          RBRenderer.renderPhotoCanvas(c, t.spec, [], { showPrintQrGuide: true });
-          wrap.appendChild(c);
-          card.appendChild(wrap);
+      // ---- OPEN / CLOSE EDITOR ----
+      async function openEditor(tpl = null) {
+        currentTplId = tpl ? tpl.id : null;
+        spec = tpl ? normalizeSpec(tpl.spec) : buildPresetSpec("strip3");
+        selected = spec.slots.length ? { kind: "slot", index: 0 } : null;
+        stageMode = "canvas";
+        pendingOverlayFile = null;
+        pendingOverlayRemove = false;
+        pendingLogoFile = null;
+        pendingLogoRemove = false;
 
-          const meta = document.createElement("div");
-          meta.innerHTML = `
-            <div style="font-weight:600;">${RB.esc(t.name)}</div>
-            <div style="font-size:0.8rem;color:var(--text-muted);margin-top:0.15rem;">
-              ${t.spec.slots.length} slot · ${t.spec.print?.copies || 1} copy · QR: ${t.spec.print?.show_qr === false ? "Mati" : `${t.spec.print?.qr_size_mm || 18}mm`}
-            </div>
-          `;
-          card.appendChild(meta);
+        document.getElementById("ed-name").value = tpl ? tpl.name : "Template Baru";
+        document.getElementById("ed-category").value = tpl ? (tpl.category || "strip") : "strip";
+        document.getElementById("ed-desc").value = tpl ? (tpl.description || "") : "";
 
-          const actions = document.createElement("div");
-          actions.style.cssText = "display:flex;gap:0.4rem;flex-wrap:wrap;margin-top:auto;";
-          const btnEdit = document.createElement("button");
-          btnEdit.type = "button"; btnEdit.className = "btn btn-sm btn-primary"; btnEdit.textContent = "Edit / QR";
-          btnEdit.onclick = () => openModal(t);
-          const btnDup = document.createElement("button");
-          btnDup.type = "button"; btnDup.className = "btn btn-sm"; btnDup.textContent = "Gandakan";
-          btnDup.onclick = () => duplicateTemplate(t.id);
-          const btnDel = document.createElement("button");
-          btnDel.type = "button"; btnDel.className = "btn btn-sm btn-danger"; btnDel.textContent = "Hapus";
-          btnDel.onclick = () => deleteTemplate(t.id, t.name);
-          actions.append(btnEdit, btnDup, btnDel);
-          card.appendChild(actions);
-          grid.appendChild(card);
+        overlayUrl = tpl?.overlay_url || null;
+        overlayName = tpl?.overlay_file || "";
+        logoUrl = tpl?.logo_url || null;
+        logoName = tpl?.logo_file || "";
+
+        const [ov, lg] = await Promise.all([
+          overlayUrl ? RBRenderer.loadImage(overlayUrl) : Promise.resolve(null),
+          logoUrl ? RBRenderer.loadImage(logoUrl) : Promise.resolve(null),
+        ]);
+        overlayImg = ov;
+        logoImg = lg;
+
+        listView.hidden = true;
+        editorView.hidden = false;
+        markDirty(!tpl);
+        syncControlsFromSpec();
+        renderAssetCards();
+        renderSlotsList();
+        renderTextsList();
+        renderInspector();
+        updateStageButtons();
+        renderStage();
+      }
+
+      function closeEditor() {
+        if (isDirty && !confirm("Ada perubahan yang belum disimpan. Keluar dari editor?")) return;
+        editorView.hidden = true;
+        listView.hidden = false;
+        loadTemplates();
+      }
+
+      document.getElementById("btn-new-template").addEventListener("click", () => openEditor(null));
+      document.getElementById("btn-back-list").addEventListener("click", closeEditor);
+
+      // Left Tabs
+      document.querySelectorAll(".tabs .tab-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll(".tabs .tab-btn").forEach(b => b.classList.toggle("active", b === btn));
+          ["design", "slots", "texts", "print"].forEach(k => {
+            document.getElementById(`tab-${k}`).hidden = btn.dataset.tab !== k;
+          });
+        });
+      });
+
+      // Stage Mode Toggles
+      function updateStageButtons() {
+        document.getElementById("mode-canvas").classList.toggle("active", stageMode === "canvas");
+        document.getElementById("mode-print").classList.toggle("active", stageMode === "print");
+        document.getElementById("toggle-sample").textContent = `Foto Contoh: ${showSamplePhotos ? "ON" : "OFF"}`;
+        document.getElementById("toggle-sample").classList.toggle("active", showSamplePhotos);
+        document.getElementById("toggle-qr-guide").textContent = `Garis QR: ${showQrGuide ? "ON" : "OFF"}`;
+        document.getElementById("toggle-qr-guide").classList.toggle("active", showQrGuide);
+      }
+
+      document.getElementById("mode-canvas").addEventListener("click", () => { stageMode = "canvas"; updateStageButtons(); renderStage(); });
+      document.getElementById("mode-print").addEventListener("click", () => { stageMode = "print"; updateStageButtons(); renderStage(); });
+      document.getElementById("toggle-sample").addEventListener("click", () => { showSamplePhotos = !showSamplePhotos; updateStageButtons(); renderStage(); });
+      document.getElementById("toggle-qr-guide").addEventListener("click", () => { showQrGuide = !showQrGuide; updateStageButtons(); renderStage(); });
+
+      // ---- SYNC FORM CONTROLS ----
+      function syncControlsFromSpec() {
+        document.getElementById("ed-w").value = spec.canvas.width;
+        document.getElementById("ed-h").value = spec.canvas.height;
+        document.getElementById("ed-bg").value = spec.canvas.background || "#FAF9F5";
+        document.getElementById("ed-bg-end").value = spec.canvas.background_end || spec.canvas.background || "#FAF9F5";
+        document.getElementById("ed-border-c").value = spec.canvas.border_color || "#DED9CE";
+        document.getElementById("ed-border-w").value = spec.canvas.border_width || 0;
+        document.getElementById("ed-corner-r").value = spec.canvas.corner_radius || 0;
+        document.getElementById("ed-ov-fit").value = spec.canvas.overlay_fit || "fill";
+        const opPct = Math.round((spec.canvas.overlay_opacity ?? 1) * 100);
+        document.getElementById("ed-ov-opacity").value = opPct;
+        document.getElementById("ov-op-val").textContent = String(opPct);
+        document.querySelectorAll(".layer-btn").forEach(b => {
+          b.classList.toggle("active", b.dataset.layer === (spec.canvas.overlay_layer === "under" ? "under" : "over"));
+        });
+
+        const p = spec.print;
+        document.getElementById("pr-paper").value = PAPER_PRESETS[p.paper_name] ? p.paper_name : "custom";
+        document.getElementById("pr-w").value = p.paper_width_mm;
+        document.getElementById("pr-h").value = p.paper_height_mm;
+        document.getElementById("pr-copies").value = p.copies;
+        document.getElementById("pr-margin").value = p.margin_mm;
+        document.getElementById("pr-gap").value = p.gap_mm;
+        document.getElementById("pr-bg").value = p.background || "#FFFFFF";
+        document.getElementById("pr-cut").checked = Boolean(p.show_cut_guide);
+        document.getElementById("pr-code").checked = p.show_session_code !== false;
+        document.getElementById("pr-qr-show").checked = p.show_qr !== false;
+        document.getElementById("pr-qr-mode").value = p.qr_position_mode || "bottom-right";
+        document.getElementById("pr-qr-size").value = p.qr_size_mm || 18;
+        document.getElementById("pr-qr-x").value = p.qr_x_mm ?? 76;
+        document.getElementById("pr-qr-y").value = p.qr_y_mm ?? 126;
+        document.getElementById("pr-footer").value = p.footer_text ?? "Scan QR";
+        document.getElementById("pr-footer-c").value = p.footer_color || "#3F3D39";
+      }
+
+      // Design Controls listeners
+      function bindVal(id, fn) {
+        const el = document.getElementById(id);
+        el.addEventListener("input", () => { fn(el); markDirty(); renderStage(); });
+        el.addEventListener("change", () => { fn(el); markDirty(); renderStage(); });
+      }
+      ["ed-name", "ed-category", "ed-desc"].forEach(id => {
+        document.getElementById(id).addEventListener("input", () => markDirty());
+      });
+      bindVal("ed-w", el => spec.canvas.width = Math.max(200, Math.min(4800, Number(el.value) || 600)));
+      bindVal("ed-h", el => spec.canvas.height = Math.max(200, Math.min(4800, Number(el.value) || 1800)));
+      bindVal("ed-bg", el => spec.canvas.background = el.value);
+      bindVal("ed-bg-end", el => spec.canvas.background_end = el.value);
+      document.getElementById("btn-clear-grad").addEventListener("click", () => {
+        spec.canvas.background_end = null;
+        markDirty(); renderStage();
+      });
+      bindVal("ed-border-c", el => spec.canvas.border_color = el.value);
+      bindVal("ed-border-w", el => spec.canvas.border_width = Math.max(0, Number(el.value) || 0));
+      bindVal("ed-corner-r", el => spec.canvas.corner_radius = Math.max(0, Number(el.value) || 0));
+      bindVal("ed-ov-fit", el => spec.canvas.overlay_fit = el.value);
+      bindVal("ed-ov-opacity", el => {
+        const v = Number(el.value) || 100;
+        document.getElementById("ov-op-val").textContent = String(v);
+        spec.canvas.overlay_opacity = v / 100;
+      });
+      document.querySelectorAll(".layer-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          spec.canvas.overlay_layer = btn.dataset.layer;
+          document.querySelectorAll(".layer-btn").forEach(b => b.classList.toggle("active", b === btn));
+          markDirty(); renderStage();
+        });
+      });
+
+      // Print Controls listeners
+      document.getElementById("pr-paper").addEventListener("change", (e) => {
+        const k = e.target.value;
+        if (PAPER_PRESETS[k]) {
+          spec.print.paper_name = k;
+          spec.print.paper_width_mm = PAPER_PRESETS[k].w;
+          spec.print.paper_height_mm = PAPER_PRESETS[k].h;
+          document.getElementById("pr-w").value = PAPER_PRESETS[k].w;
+          document.getElementById("pr-h").value = PAPER_PRESETS[k].h;
+        } else {
+          spec.print.paper_name = "custom";
+        }
+        markDirty(); renderStage();
+      });
+      bindVal("pr-w", el => spec.print.paper_width_mm = Math.max(20, Math.min(450, Number(el.value) || 101.6)));
+      bindVal("pr-h", el => spec.print.paper_height_mm = Math.max(20, Math.min(600, Number(el.value) || 152.4)));
+      bindVal("pr-copies", el => spec.print.copies = Math.max(1, Math.min(8, Number(el.value) || 1)));
+      bindVal("pr-margin", el => spec.print.margin_mm = Math.max(0, Number(el.value) || 0));
+      bindVal("pr-gap", el => spec.print.gap_mm = Math.max(0, Number(el.value) || 0));
+      bindVal("pr-bg", el => spec.print.background = el.value);
+      bindVal("pr-cut", el => spec.print.show_cut_guide = el.checked);
+      bindVal("pr-code", el => spec.print.show_session_code = el.checked);
+      bindVal("pr-qr-show", el => spec.print.show_qr = el.checked);
+      bindVal("pr-qr-mode", el => spec.print.qr_position_mode = el.value);
+      bindVal("pr-qr-size", el => spec.print.qr_size_mm = Math.max(8, Math.min(60, Number(el.value) || 18)));
+      bindVal("pr-qr-x", el => spec.print.qr_x_mm = Math.max(0, Number(el.value) || 0));
+      bindVal("pr-qr-y", el => spec.print.qr_y_mm = Math.max(0, Number(el.value) || 0));
+      bindVal("pr-footer", el => spec.print.footer_text = el.value);
+      bindVal("pr-footer-c", el => spec.print.footer_color = el.value);
+
+      // ---- ASSET UPLOAD (DRAG & DROP) ----
+      function renderAssetCards() {
+        const ovInfo = document.getElementById("ov-info");
+        if (overlayUrl) {
+          ovInfo.hidden = false;
+          document.getElementById("ov-thumb").src = overlayUrl;
+          document.getElementById("ov-name").textContent = overlayName || "Overlay Frame";
+          document.getElementById("ov-status").textContent = pendingOverlayFile ? "Akan diunggah saat simpan" : "Tersimpan di server";
+        } else {
+          ovInfo.hidden = true;
+        }
+        const lgInfo = document.getElementById("lg-info");
+        if (logoUrl) {
+          lgInfo.hidden = false;
+          document.getElementById("lg-thumb").src = logoUrl;
+          document.getElementById("lg-name").textContent = logoName || "Logo";
+          document.getElementById("lg-status").textContent = pendingLogoFile ? "Akan diunggah saat simpan" : "Klik & geser di kanvas";
+        } else {
+          lgInfo.hidden = true;
+        }
+      }
+
+      async function uploadAssetNow(tplId, kind, file) {
+        const fd = new FormData();
+        fd.append("file", file, file.name);
+        const res = await RB.apiFetch(`/api/templates/${tplId}/assets/${kind}`, { method: "POST", body: fd });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(body.error || `Gagal mengunggah ${kind}.`);
+        return body;
+      }
+
+      async function handleAssetPick(kind, file) {
+        if (!file) return;
+        const objUrl = URL.createObjectURL(file);
+        const img = await RBRenderer.loadImage(objUrl);
+        if (!img) {
+          RB.toast("File gambar tidak bisa dibaca.", "danger");
+          return;
+        }
+        if (kind === "overlay") {
+          overlayImg = img;
+          overlayUrl = objUrl;
+          overlayName = file.name;
+          pendingOverlayRemove = false;
+          if (currentTplId) {
+            try {
+              const res = await uploadAssetNow(currentTplId, "overlay", file);
+              overlayUrl = res.url;
+              overlayName = res.filename;
+              pendingOverlayFile = null;
+              RB.toast("Overlay berhasil diunggah!", "success");
+            } catch (err) {
+              pendingOverlayFile = file;
+              RB.toast(err.message, "danger");
+            }
+          } else {
+            pendingOverlayFile = file;
+            markDirty();
+          }
+        } else {
+          logoImg = img;
+          logoUrl = objUrl;
+          logoName = file.name;
+          pendingLogoRemove = false;
+          if (!spec.logo) {
+            const aspect = (img.naturalHeight || 1) / (img.naturalWidth || 1);
+            const lw = Math.round(spec.canvas.width * 0.28);
+            spec.logo = { x: Math.round((spec.canvas.width - lw) / 2), y: 40, width: lw, height: Math.max(40, Math.round(lw * aspect)), opacity: 1 };
+          }
+          selected = { kind: "logo" };
+          if (currentTplId) {
+            try {
+              const res = await uploadAssetNow(currentTplId, "logo", file);
+              logoUrl = res.url;
+              logoName = res.filename;
+              pendingLogoFile = null;
+              markDirty();
+              RB.toast("Logo diunggah! Simpan template untuk menyimpan posisinya.", "success");
+            } catch (err) {
+              pendingLogoFile = file;
+              RB.toast(err.message, "danger");
+            }
+          } else {
+            pendingLogoFile = file;
+            markDirty();
+          }
+        }
+        renderAssetCards();
+        renderInspector();
+        renderStage();
+      }
+
+      function setupDropzone(zoneId, inputId, kind) {
+        const zone = document.getElementById(zoneId);
+        const inp = document.getElementById(inputId);
+        zone.addEventListener("click", () => inp.click());
+        inp.addEventListener("change", () => { handleAssetPick(kind, inp.files?.[0]); inp.value = ""; });
+        ["dragenter", "dragover"].forEach(ev => zone.addEventListener(ev, (e) => { e.preventDefault(); zone.classList.add("dragover"); }));
+        ["dragleave", "drop"].forEach(ev => zone.addEventListener(ev, (e) => { e.preventDefault(); zone.classList.remove("dragover"); }));
+        zone.addEventListener("drop", (e) => {
+          const file = e.dataTransfer?.files?.[0];
+          if (file) handleAssetPick(kind, file);
         });
       }
+      setupDropzone("dz-overlay", "in-overlay", "overlay");
+      setupDropzone("dz-logo", "in-logo", "logo");
+
+      document.getElementById("btn-rm-overlay").addEventListener("click", async () => {
+        if (currentTplId && !pendingOverlayFile) {
+          await RB.apiFetch(`/api/templates/${currentTplId}/assets/overlay`, { method: "DELETE" });
+        }
+        overlayImg = null; overlayUrl = null; overlayName = ""; pendingOverlayFile = null; pendingOverlayRemove = true;
+        renderAssetCards(); renderStage();
+        RB.toast("Overlay dihapus.", "info", 1800);
+      });
+      document.getElementById("btn-rm-logo").addEventListener("click", async () => {
+        if (currentTplId && !pendingLogoFile) {
+          await RB.apiFetch(`/api/templates/${currentTplId}/assets/logo`, { method: "DELETE" });
+        }
+        logoImg = null; logoUrl = null; logoName = ""; pendingLogoFile = null; pendingLogoRemove = true;
+        if (selected?.kind === "logo") selected = null;
+        markDirty(); renderAssetCards(); renderInspector(); renderStage();
+        RB.toast("Logo dihapus.", "info", 1800);
+      });
+
+      // ---- SLOTS (ADD / PRESET / DRAG REORDER) ----
+      document.querySelectorAll("[data-preset]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          if (!confirm("Ganti ukuran kanvas dan slot foto dengan preset ini?")) return;
+          const keptLogo = spec.logo;
+          const keptOverlayLayer = spec.canvas.overlay_layer;
+          spec = buildPresetSpec(btn.dataset.preset);
+          spec.logo = keptLogo;
+          spec.canvas.overlay_layer = keptOverlayLayer;
+          selected = { kind: "slot", index: 0 };
+          markDirty(); syncControlsFromSpec(); renderSlotsList(); renderTextsList(); renderInspector(); renderStage();
+        });
+      });
+
+      document.getElementById("btn-add-slot").addEventListener("click", () => {
+        if (spec.slots.length >= 16) return RB.toast("Maksimal 16 slot foto.", "warning");
+        const w = Math.round(spec.canvas.width * 0.72);
+        const h = Math.round(Math.min(w * 0.75, spec.canvas.height * 0.25));
+        const idx = spec.slots.length;
+        spec.slots.push({
+          id: uid(), label: `Foto ${idx + 1}`,
+          x: Math.round((spec.canvas.width - w) / 2),
+          y: Math.min(spec.canvas.height - h - 40, 40 + (idx % 4) * 90),
+          width: w, height: h, rotation: 0, radius: 12, fit: "cover", frame_width: 0, frame_color: "#FFFFFF",
+        });
+        selected = { kind: "slot", index: idx };
+        markDirty(); renderSlotsList(); renderInspector(); renderStage();
+      });
+
+      function moveSlot(fromIdx, toIdx) {
+        if (toIdx < 0 || toIdx >= spec.slots.length || fromIdx === toIdx) return;
+        const [moved] = spec.slots.splice(fromIdx, 1);
+        spec.slots.splice(toIdx, 0, moved);
+        selected = { kind: "slot", index: toIdx };
+        markDirty(); renderSlotsList(); renderInspector(); renderStage();
+      }
+
+      let dragSlotIdx = null;
+      function renderSlotsList() {
+        const list = document.getElementById("slots-list");
+        list.innerHTML = "";
+        spec.slots.forEach((sl, i) => {
+          const row = document.createElement("div");
+          row.className = "reorder-item" + (selected?.kind === "slot" && selected.index === i ? " selected" : "");
+          row.draggable = true;
+          row.innerHTML = `
+            <span class="grip" title="Seret untuk urutkan">${RB.icon("grip", 15)}</span>
+            <span class="order-num">${i + 1}</span>
+            <div style="min-width:0;flex:1;">
+              <div style="font-size:0.84rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${RB.esc(sl.label || `Foto ${i + 1}`)}</div>
+              <div style="font-size:0.72rem;color:var(--text-muted);">${Math.round(sl.width)}×${Math.round(sl.height)} · (${Math.round(sl.x)}, ${Math.round(sl.y)})</div>
+            </div>
+            <div class="mini-btns">
+              <button type="button" class="mini-btn btn-up" title="Naikkan urutan" ${i === 0 ? "disabled" : ""}>${RB.icon("arrow_up", 13)}</button>
+              <button type="button" class="mini-btn btn-dn" title="Turunkan urutan" ${i === spec.slots.length - 1 ? "disabled" : ""}>${RB.icon("arrow_down", 13)}</button>
+            </div>
+          `;
+          row.addEventListener("click", (e) => {
+            if (e.target.closest(".mini-btn")) return;
+            selected = { kind: "slot", index: i };
+            renderSlotsList(); renderTextsList(); renderInspector(); renderInteractionLayer();
+          });
+          row.querySelector(".btn-up").onclick = () => moveSlot(i, i - 1);
+          row.querySelector(".btn-dn").onclick = () => moveSlot(i, i + 1);
+          row.addEventListener("dragstart", () => { dragSlotIdx = i; });
+          row.addEventListener("dragover", (e) => { e.preventDefault(); row.classList.add("drag-over"); });
+          row.addEventListener("dragleave", () => row.classList.remove("drag-over"));
+          row.addEventListener("drop", (e) => {
+            e.preventDefault();
+            row.classList.remove("drag-over");
+            if (dragSlotIdx !== null && dragSlotIdx !== i) moveSlot(dragSlotIdx, i);
+            dragSlotIdx = null;
+          });
+          list.appendChild(row);
+        });
+      }
+
+      // ---- TEXTS ----
+      document.getElementById("btn-add-text").addEventListener("click", () => {
+        spec.texts.push({
+          id: uid(), text: "{event}",
+          x: Math.round(spec.canvas.width / 2), y: Math.round(spec.canvas.height - 90),
+          size: 32, color: "#1A1918", font: "system-ui, -apple-system, sans-serif",
+          align: "center", weight: "700", letter_spacing: 0,
+        });
+        selected = { kind: "text", index: spec.texts.length - 1 };
+        markDirty(); renderTextsList(); renderInspector(); renderStage();
+      });
+
+      function renderTextsList() {
+        const list = document.getElementById("texts-list");
+        if (!spec.texts.length) {
+          list.innerHTML = `<div style="font-size:0.8rem;color:var(--text-muted);text-align:center;padding:1rem;">Belum ada teks. Klik tombol di atas untuk menambah.</div>`;
+          return;
+        }
+        list.innerHTML = "";
+        spec.texts.forEach((tx, i) => {
+          const row = document.createElement("div");
+          row.className = "reorder-item" + (selected?.kind === "text" && selected.index === i ? " selected" : "");
+          row.innerHTML = `
+            <span class="order-num">T</span>
+            <div style="min-width:0;flex:1;">
+              <div style="font-size:0.84rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${RB.esc(tx.text)}</div>
+              <div style="font-size:0.72rem;color:var(--text-muted);">${tx.size}px · (${Math.round(tx.x)}, ${Math.round(tx.y)})</div>
+            </div>
+            <button type="button" class="mini-btn btn-del-t" title="Hapus teks">&times;</button>
+          `;
+          row.addEventListener("click", (e) => {
+            if (e.target.closest(".btn-del-t")) return;
+            selected = { kind: "text", index: i };
+            renderSlotsList(); renderTextsList(); renderInspector(); renderInteractionLayer();
+          });
+          row.querySelector(".btn-del-t").onclick = () => {
+            spec.texts.splice(i, 1);
+            selected = null;
+            markDirty(); renderTextsList(); renderInspector(); renderStage();
+          };
+          list.appendChild(row);
+        });
+      }
+
+      // ---- INSPECTOR ----
+      function renderInspector() {
+        if (!selected) {
+          inspTitle.textContent = "Properti Template";
+          inspBody.innerHTML = `
+            <p style="font-size:0.84rem;color:var(--text-muted);margin:0;">
+              Pilih slot foto, teks, atau logo di kanvas untuk mengubah ukuran, posisi, warna, rotasi, dan sudutnya.
+            </p>
+            <div style="margin-top:0.85rem;font-size:0.8rem;color:var(--text-secondary);display:flex;flex-direction:column;gap:0.35rem;">
+              <div>• Kanvas: <strong>${spec.canvas.width} × ${spec.canvas.height} px</strong></div>
+              <div>• Jumlah slot: <strong>${spec.slots.length} foto</strong></div>
+              <div>• Layer overlay: <strong>${spec.canvas.overlay_layer === "under" ? "Di Bawah Foto" : "Di Atas Foto"}</strong></div>
+              <div>• Cetak: <strong>${spec.print.paper_width_mm}×${spec.print.paper_height_mm} mm (${spec.print.copies} copy)</strong></div>
+            </div>
+          `;
+          return;
+        }
+
+        if (selected.kind === "slot" && spec.slots[selected.index]) {
+          const i = selected.index;
+          const sl = spec.slots[i];
+          inspTitle.textContent = `Slot #${i + 1} — ${sl.label || `Foto ${i + 1}`}`;
+          inspBody.innerHTML = `
+            <div style="display:flex;flex-direction:column;gap:0.65rem;">
+              <div class="field"><label>Label Slot</label><input class="input" id="is-label" value="${RB.esc(sl.label || "")}" /></div>
+              <div class="form-grid">
+                <div class="field"><label>X (px)</label><input class="input" id="is-x" type="number" value="${Math.round(sl.x)}" /></div>
+                <div class="field"><label>Y (px)</label><input class="input" id="is-y" type="number" value="${Math.round(sl.y)}" /></div>
+                <div class="field"><label>Lebar (px)</label><input class="input" id="is-w" type="number" min="20" value="${Math.round(sl.width)}" /></div>
+                <div class="field"><label>Tinggi (px)</label><input class="input" id="is-h" type="number" min="20" value="${Math.round(sl.height)}" /></div>
+              </div>
+              <div class="form-grid">
+                <div class="field"><label>Rotasi (°)</label><input class="input" id="is-rot" type="number" step="0.5" min="-45" max="45" value="${sl.rotation || 0}" /></div>
+                <div class="field"><label>Radius (px)</label><input class="input" id="is-rad" type="number" min="0" max="300" value="${sl.radius || 0}" /></div>
+              </div>
+              <div class="field">
+                <label>Mode Fit Foto</label>
+                <select class="select" id="is-fit">
+                  <option value="cover" ${sl.fit === "cover" ? "selected" : ""}>Cover (Penuh &amp; Rapi)</option>
+                  <option value="contain" ${sl.fit === "contain" ? "selected" : ""}>Contain (Utuh Tanpa Crop)</option>
+                </select>
+              </div>
+              <div class="form-grid">
+                <div class="field"><label>Bingkai Polaroid (px)</label><input class="input" id="is-fw" type="number" min="0" max="80" value="${sl.frame_width || 0}" /></div>
+                <div class="field"><label>Warna Bingkai</label><input class="input" id="is-fc" type="color" value="${sl.frame_color || "#FFFFFF"}" /></div>
+              </div>
+              <div style="display:flex;gap:0.45rem;margin-top:0.35rem;">
+                <button type="button" class="btn btn-sm" id="is-dup" style="flex:1;">Gandakan</button>
+                <button type="button" class="btn btn-sm btn-danger" id="is-del" style="flex:1;">Hapus Slot</button>
+              </div>
+            </div>
+          `;
+          const bind = (id, fn) => document.getElementById(id).addEventListener("input", (e) => { fn(e.target); markDirty(); renderSlotsList(); renderStage(); });
+          bind("is-label", el => sl.label = el.value);
+          bind("is-x", el => sl.x = Number(el.value) || 0);
+          bind("is-y", el => sl.y = Number(el.value) || 0);
+          bind("is-w", el => sl.width = Math.max(20, Number(el.value) || 20));
+          bind("is-h", el => sl.height = Math.max(20, Number(el.value) || 20));
+          bind("is-rot", el => sl.rotation = Number(el.value) || 0);
+          bind("is-rad", el => sl.radius = Math.max(0, Number(el.value) || 0));
+          bind("is-fit", el => sl.fit = el.value);
+          bind("is-fw", el => sl.frame_width = Math.max(0, Number(el.value) || 0));
+          bind("is-fc", el => sl.frame_color = el.value);
+          document.getElementById("is-dup").onclick = () => {
+            if (spec.slots.length >= 16) return RB.toast("Maksimal 16 slot foto.", "warning");
+            const copy = { ...sl, id: uid(), label: `${sl.label || "Foto"} Copy`, x: Math.min(spec.canvas.width - sl.width, sl.x + 28), y: Math.min(spec.canvas.height - sl.height, sl.y + 28) };
+            spec.slots.push(copy);
+            selected = { kind: "slot", index: spec.slots.length - 1 };
+            markDirty(); renderSlotsList(); renderInspector(); renderStage();
+          };
+          document.getElementById("is-del").onclick = () => {
+            if (spec.slots.length <= 1) return RB.toast("Minimal harus ada 1 slot foto.", "warning");
+            spec.slots.splice(i, 1);
+            selected = null;
+            markDirty(); renderSlotsList(); renderInspector(); renderStage();
+          };
+          return;
+        }
+
+        if (selected.kind === "text" && spec.texts[selected.index]) {
+          const i = selected.index;
+          const tx = spec.texts[i];
+          inspTitle.textContent = `Elemen Teks #${i + 1}`;
+          inspBody.innerHTML = `
+            <div style="display:flex;flex-direction:column;gap:0.65rem;">
+              <div class="field">
+                <label>Isi Teks</label>
+                <input class="input" id="it-text" value="${RB.esc(tx.text)}" />
+                <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px;">
+                  <button type="button" class="token-chip" data-tk="{event}">{event}</button>
+                  <button type="button" class="token-chip" data-tk="{date}">{date}</button>
+                  <button type="button" class="token-chip" data-tk="{session_code}">{session_code}</button>
+                </div>
+              </div>
+              <div class="form-grid">
+                <div class="field"><label>X (px)</label><input class="input" id="it-x" type="number" value="${Math.round(tx.x)}" /></div>
+                <div class="field"><label>Y (px)</label><input class="input" id="it-y" type="number" value="${Math.round(tx.y)}" /></div>
+                <div class="field"><label>Ukuran (px)</label><input class="input" id="it-size" type="number" min="8" max="200" value="${tx.size}" /></div>
+                <div class="field"><label>Warna</label><input class="input" id="it-color" type="color" value="${tx.color || "#1A1918"}" /></div>
+              </div>
+              <div class="form-grid">
+                <div class="field">
+                  <label>Align</label>
+                  <select class="select" id="it-align">
+                    <option value="left" ${tx.align === "left" ? "selected" : ""}>Kiri</option>
+                    <option value="center" ${tx.align === "center" ? "selected" : ""}>Tengah</option>
+                    <option value="right" ${tx.align === "right" ? "selected" : ""}>Kanan</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label>Ketebalan</label>
+                  <select class="select" id="it-weight">
+                    <option value="400" ${tx.weight === "400" ? "selected" : ""}>Regular</option>
+                    <option value="600" ${tx.weight === "600" ? "selected" : ""}>SemiBold</option>
+                    <option value="700" ${tx.weight === "700" ? "selected" : ""}>Bold</option>
+                    <option value="800" ${tx.weight === "800" ? "selected" : ""}>ExtraBold</option>
+                  </select>
+                </div>
+              </div>
+              <div class="field"><label>Spasi Huruf (px)</label><input class="input" id="it-ls" type="number" step="0.5" value="${tx.letter_spacing || 0}" /></div>
+              <button type="button" class="btn btn-sm btn-danger" id="it-del">Hapus Teks</button>
+            </div>
+          `;
+          inspBody.querySelectorAll(".token-chip").forEach(ch => {
+            ch.onclick = () => { tx.text = `${tx.text} ${ch.dataset.tk}`.trim(); document.getElementById("it-text").value = tx.text; markDirty(); renderTextsList(); renderStage(); };
+          });
+          const bind = (id, fn) => document.getElementById(id).addEventListener("input", (e) => { fn(e.target); markDirty(); renderTextsList(); renderStage(); });
+          bind("it-text", el => tx.text = el.value);
+          bind("it-x", el => tx.x = Number(el.value) || 0);
+          bind("it-y", el => tx.y = Number(el.value) || 0);
+          bind("it-size", el => tx.size = Math.max(8, Number(el.value) || 24));
+          bind("it-color", el => tx.color = el.value);
+          bind("it-align", el => tx.align = el.value);
+          bind("it-weight", el => tx.weight = el.value);
+          bind("it-ls", el => tx.letter_spacing = Number(el.value) || 0);
+          document.getElementById("it-del").onclick = () => {
+            spec.texts.splice(i, 1);
+            selected = null;
+            markDirty(); renderTextsList(); renderInspector(); renderStage();
+          };
+          return;
+        }
+
+        if (selected.kind === "logo" && spec.logo) {
+          const lg = spec.logo;
+          inspTitle.textContent = "Properti Logo";
+          inspBody.innerHTML = `
+            <div style="display:flex;flex-direction:column;gap:0.65rem;">
+              <div class="form-grid">
+                <div class="field"><label>X (px)</label><input class="input" id="il-x" type="number" value="${Math.round(lg.x)}" /></div>
+                <div class="field"><label>Y (px)</label><input class="input" id="il-y" type="number" value="${Math.round(lg.y)}" /></div>
+                <div class="field"><label>Lebar (px)</label><input class="input" id="il-w" type="number" min="20" value="${Math.round(lg.width)}" /></div>
+                <div class="field"><label>Tinggi (px)</label><input class="input" id="il-h" type="number" min="20" value="${Math.round(lg.height)}" /></div>
+              </div>
+              <div class="field">
+                <label>Opacity (<span id="il-op-v">${Math.round((lg.opacity ?? 1) * 100)}</span>%)</label>
+                <input id="il-op" type="range" min="10" max="100" value="${Math.round((lg.opacity ?? 1) * 100)}" style="width:100%;" />
+              </div>
+              <button type="button" class="btn btn-sm" id="il-center">Tengahkan Horizontal</button>
+            </div>
+          `;
+          const bind = (id, fn) => document.getElementById(id).addEventListener("input", (e) => { fn(e.target); markDirty(); renderStage(); });
+          bind("il-x", el => lg.x = Number(el.value) || 0);
+          bind("il-y", el => lg.y = Number(el.value) || 0);
+          bind("il-w", el => lg.width = Math.max(20, Number(el.value) || 60));
+          bind("il-h", el => lg.height = Math.max(20, Number(el.value) || 60));
+          bind("il-op", el => { lg.opacity = Number(el.value) / 100; document.getElementById("il-op-v").textContent = el.value; });
+          document.getElementById("il-center").onclick = () => {
+            lg.x = Math.round((spec.canvas.width - lg.width) / 2);
+            markDirty(); renderInspector(); renderStage();
+          };
+        }
+      }
+
+      // ---- RENDER CANVAS & INTERACTIVE CURSOR OVERLAY ----
+      const cleanOff = document.createElement("canvas");
+      function renderStage() {
+        ensureSamples(spec.slots.length);
+        const photos = showSamplePhotos ? samplePhotos.slice(0, spec.slots.length) : [];
+        const baseOpts = {
+          eventName: document.getElementById("ed-name").value.trim() || "RustBooth",
+          sessionCode: "DEMO01",
+          overlayImg,
+          logoImg,
+        };
+
+        if (stageMode === "canvas") {
+          RBRenderer.renderPhotoCanvas(edCanvas, spec, photos, { ...baseOpts, showPrintQrGuide: showQrGuide });
+          // Fit display size nicely inside viewport while preserving exact aspect ratio
+          const maxH = 620;
+          const maxW = 540;
+          const ratio = spec.canvas.width / spec.canvas.height;
+          let dispH = Math.min(maxH, spec.canvas.height);
+          let dispW = dispH * ratio;
+          if (dispW > maxW) { dispW = maxW; dispH = dispW / ratio; }
+          edCanvas.style.width = `${Math.round(dispW)}px`;
+          edCanvas.style.height = `${Math.round(dispH)}px`;
+        } else {
+          RBRenderer.renderPhotoCanvas(cleanOff, spec, photos, baseOpts);
+          RBRenderer.renderPrintSheetCanvas(edCanvas, spec, cleanOff, null, { dpi: 180, sessionCode: "DEMO01" });
+          const maxH = 600;
+          const maxW = 560;
+          const ratio = edCanvas.width / edCanvas.height;
+          let dispH = maxH;
+          let dispW = dispH * ratio;
+          if (dispW > maxW) { dispW = maxW; dispH = dispW / ratio; }
+          edCanvas.style.width = `${Math.round(dispW)}px`;
+          edCanvas.style.height = `${Math.round(dispH)}px`;
+        }
+        renderInteractionLayer();
+      }
+
+      function pct(val, total) {
+        return `${(val / total) * 100}%`;
+      }
+
+      function startPointerDrag(e, config) {
+        e.preventDefault();
+        e.stopPropagation();
+        const rect = interLayer.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        const startX = e.clientX;
+        const startY = e.clientY;
+        const sx = config.totalW / rect.width;
+        const sy = config.totalH / rect.height;
+        const orig = config.capture();
+
+        const onMove = (ev) => {
+          const dx = (ev.clientX - startX) * sx;
+          const dy = (ev.clientY - startY) * sy;
+          config.apply(orig, dx, dy);
+          markDirty();
+          renderStage();
+        };
+        const onUp = () => {
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onUp);
+          renderSlotsList();
+          renderTextsList();
+          renderInspector();
+        };
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+      }
+
+      function renderInteractionLayer() {
+        interLayer.innerHTML = "";
+
+        if (stageMode === "print") {
+          // Allow dragging QR position directly on single-sheet print preview!
+          if (spec.print.show_qr && (Number(spec.print.copies) || 1) === 1) {
+            const p = spec.print;
+            const pw = Number(p.paper_width_mm) || 101.6;
+            const ph = Number(p.paper_height_mm) || 152.4;
+            const qs = Number(p.qr_size_mm) || 18;
+            let qx;
+            if (p.qr_position_mode === "bottom-center") qx = (pw - qs) / 2;
+            else if (p.qr_position_mode === "bottom-right") qx = pw - qs - 4.5;
+            else qx = Number(p.qr_x_mm) || 0;
+            const qy = p.qr_y_mm != null ? Number(p.qr_y_mm) : (ph - qs - 6);
+
+            const box = document.createElement("div");
+            box.className = "el-box selected";
+            box.style.left = pct(qx, pw);
+            box.style.top = pct(qy, ph);
+            box.style.width = pct(qs, pw);
+            box.style.height = pct(qs, ph);
+            box.innerHTML = `<span class="el-badge">Geser QR</span>`;
+            box.addEventListener("pointerdown", (e) => {
+              startPointerDrag(e, {
+                totalW: pw, totalH: ph,
+                capture: () => ({ qx, qy }),
+                apply: (o, dx, dy) => {
+                  p.qr_position_mode = "custom";
+                  p.qr_x_mm = Math.round(Math.max(0, Math.min(pw - qs, o.qx + dx)) * 2) / 2;
+                  p.qr_y_mm = Math.round(Math.max(0, Math.min(ph - qs, o.qy + dy)) * 2) / 2;
+                  syncControlsFromSpec();
+                },
+              });
+            });
+            interLayer.appendChild(box);
+          }
+          return;
+        }
+
+        const cw = spec.canvas.width;
+        const ch = spec.canvas.height;
+
+        // Slot interactive boxes
+        spec.slots.forEach((sl, i) => {
+          const box = document.createElement("div");
+          const isSel = selected?.kind === "slot" && selected.index === i;
+          box.className = "el-box" + (isSel ? " selected" : "");
+          box.style.left = pct(sl.x, cw);
+          box.style.top = pct(sl.y, ch);
+          box.style.width = pct(sl.width, cw);
+          box.style.height = pct(sl.height, ch);
+          if (sl.rotation) box.style.transform = `rotate(${sl.rotation}deg)`;
+          box.innerHTML = `<span class="el-badge">#${i + 1}</span>
+            <div class="resize-h" data-h="nw"></div>
+            <div class="resize-h" data-h="ne"></div>
+            <div class="resize-h" data-h="sw"></div>
+            <div class="resize-h" data-h="se"></div>`;
+
+          box.addEventListener("pointerdown", (e) => {
+            const handle = e.target.closest(".resize-h")?.dataset?.h;
+            selected = { kind: "slot", index: i };
+            renderSlotsList(); renderTextsList(); renderInspector();
+            startPointerDrag(e, {
+              totalW: cw, totalH: ch,
+              capture: () => ({ x: sl.x, y: sl.y, w: sl.width, h: sl.height }),
+              apply: (o, dx, dy) => {
+                if (!handle) {
+                  sl.x = Math.round(o.x + dx);
+                  sl.y = Math.round(o.y + dy);
+                } else {
+                  if (handle.includes("e")) sl.width = Math.max(40, Math.round(o.w + dx));
+                  if (handle.includes("s")) sl.height = Math.max(40, Math.round(o.h + dy));
+                  if (handle.includes("w")) {
+                    const nw = Math.max(40, Math.round(o.w - dx));
+                    sl.x = Math.round(o.x + (o.w - nw));
+                    sl.width = nw;
+                  }
+                  if (handle.includes("n")) {
+                    const nh = Math.max(40, Math.round(o.h - dy));
+                    sl.y = Math.round(o.y + (o.h - nh));
+                    sl.height = nh;
+                  }
+                }
+              },
+            });
+          });
+          interLayer.appendChild(box);
+        });
+
+        // Logo interactive box
+        if (logoImg && spec.logo) {
+          const lg = spec.logo;
+          const box = document.createElement("div");
+          const isSel = selected?.kind === "logo";
+          box.className = "el-box" + (isSel ? " selected" : "");
+          box.style.left = pct(lg.x, cw);
+          box.style.top = pct(lg.y, ch);
+          box.style.width = pct(lg.width, cw);
+          box.style.height = pct(lg.height, ch);
+          box.innerHTML = `<span class="el-badge">LOGO</span>
+            <div class="resize-h" data-h="nw"></div>
+            <div class="resize-h" data-h="ne"></div>
+            <div class="resize-h" data-h="sw"></div>
+            <div class="resize-h" data-h="se"></div>`;
+          box.addEventListener("pointerdown", (e) => {
+            const handle = e.target.closest(".resize-h")?.dataset?.h;
+            selected = { kind: "logo" };
+            renderSlotsList(); renderTextsList(); renderInspector();
+            startPointerDrag(e, {
+              totalW: cw, totalH: ch,
+              capture: () => ({ x: lg.x, y: lg.y, w: lg.width, h: lg.height }),
+              apply: (o, dx, dy) => {
+                if (!handle) {
+                  lg.x = Math.round(o.x + dx);
+                  lg.y = Math.round(o.y + dy);
+                } else {
+                  if (handle.includes("e")) lg.width = Math.max(24, Math.round(o.w + dx));
+                  if (handle.includes("s")) lg.height = Math.max(24, Math.round(o.h + dy));
+                  if (handle.includes("w")) {
+                    const nw = Math.max(24, Math.round(o.w - dx));
+                    lg.x = Math.round(o.x + (o.w - nw));
+                    lg.width = nw;
+                  }
+                  if (handle.includes("n")) {
+                    const nh = Math.max(24, Math.round(o.h - dy));
+                    lg.y = Math.round(o.y + (o.h - nh));
+                    lg.height = nh;
+                  }
+                }
+              },
+            });
+          });
+          interLayer.appendChild(box);
+        }
+
+        // Text draggable handles
+        spec.texts.forEach((tx, i) => {
+          const el = document.createElement("div");
+          const isSel = selected?.kind === "text" && selected.index === i;
+          el.className = "el-text-handle" + (isSel ? " selected" : "");
+          el.style.left = pct(tx.x, cw);
+          el.style.top = pct(tx.y, ch);
+          el.textContent = `T: ${tx.text.slice(0, 14)}`;
+          el.addEventListener("pointerdown", (e) => {
+            selected = { kind: "text", index: i };
+            renderSlotsList(); renderTextsList(); renderInspector();
+            startPointerDrag(e, {
+              totalW: cw, totalH: ch,
+              capture: () => ({ x: tx.x, y: tx.y }),
+              apply: (o, dx, dy) => {
+                tx.x = Math.round(o.x + dx);
+                tx.y = Math.round(o.y + dy);
+              },
+            });
+          });
+          interLayer.appendChild(el);
+        });
+      }
+
+      // Keyboard precision nudging
+      window.addEventListener("keydown", (e) => {
+        if (editorView.hidden || !selected) return;
+        const tag = (e.target.tagName || "").toLowerCase();
+        if (["input", "textarea", "select"].includes(tag)) return;
+        const step = e.shiftKey ? 10 : 1;
+        let dx = 0, dy = 0;
+        if (e.key === "ArrowLeft") dx = -step;
+        else if (e.key === "ArrowRight") dx = step;
+        else if (e.key === "ArrowUp") dy = -step;
+        else if (e.key === "ArrowDown") dy = step;
+        else return;
+
+        e.preventDefault();
+        if (selected.kind === "slot" && spec.slots[selected.index]) {
+          spec.slots[selected.index].x += dx;
+          spec.slots[selected.index].y += dy;
+        } else if (selected.kind === "text" && spec.texts[selected.index]) {
+          spec.texts[selected.index].x += dx;
+          spec.texts[selected.index].y += dy;
+        } else if (selected.kind === "logo" && spec.logo) {
+          spec.logo.x += dx;
+          spec.logo.y += dy;
+        }
+        markDirty(); renderInspector(); renderStage();
+      });
+
+      // ---- SAVE TEMPLATE ----
+      document.getElementById("btn-save-tpl").addEventListener("click", async () => {
+        const name = document.getElementById("ed-name").value.trim();
+        if (!name) return RB.toast("Nama template wajib diisi.", "warning");
+        const btn = document.getElementById("btn-save-tpl");
+        btn.disabled = true;
+        btn.textContent = "Menyimpan...";
+        try {
+          const payload = {
+            name,
+            description: document.getElementById("ed-desc").value.trim(),
+            category: document.getElementById("ed-category").value,
+            spec,
+          };
+          const url = currentTplId ? `/api/templates/${currentTplId}` : "/api/templates";
+          const method = currentTplId ? "PUT" : "POST";
+          const res = await RB.apiFetch(url, { method, json: payload });
+          const saved = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(saved.error || "Gagal menyimpan template.");
+
+          const isNew = !currentTplId;
+          currentTplId = saved.id;
+
+          // Upload any queued overlay / logo files for newly created templates
+          if (pendingOverlayFile) {
+            const ovRes = await uploadAssetNow(currentTplId, "overlay", pendingOverlayFile);
+            overlayUrl = ovRes.url; overlayName = ovRes.filename; pendingOverlayFile = null;
+          } else if (pendingOverlayRemove && isNew) {
+            pendingOverlayRemove = false;
+          }
+          if (pendingLogoFile) {
+            const lgRes = await uploadAssetNow(currentTplId, "logo", pendingLogoFile);
+            logoUrl = lgRes.url; logoName = lgRes.filename; pendingLogoFile = null;
+          } else if (pendingLogoRemove && isNew) {
+            pendingLogoRemove = false;
+          }
+
+          markDirty(false);
+          renderAssetCards();
+          RB.toast(isNew ? "Template baru berhasil disimpan!" : "Template diperbarui!", "success");
+        } catch (err) {
+          RB.toast(err.message, "danger");
+        } finally {
+          btn.disabled = false;
+          btn.textContent = "Simpan Template";
+        }
+      });
 
       await loadTemplates();
     })();

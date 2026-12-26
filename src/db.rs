@@ -83,6 +83,7 @@ impl Database {
 
             CREATE TABLE IF NOT EXISTS sessions (
                 id TEXT PRIMARY KEY,
+                seq_number INTEGER NOT NULL DEFAULT 0,
                 gallery_token TEXT UNIQUE NOT NULL,
                 event_name TEXT NOT NULL DEFAULT '',
                 template_id TEXT,
@@ -122,6 +123,46 @@ impl Database {
             );
             ",
         )?;
+
+        // Safe migration: add seq_number to existing sessions tables & backfill
+        let has_seq: bool = {
+            let mut stmt = conn.prepare("PRAGMA table_info(sessions)")?;
+            let cols = stmt
+                .query_map([], |r| r.get::<_, String>(1))?
+                .filter_map(|r| r.ok())
+                .collect::<Vec<_>>();
+            cols.iter().any(|c| c == "seq_number")
+        };
+        if !has_seq {
+            conn.execute(
+                "ALTER TABLE sessions ADD COLUMN seq_number INTEGER NOT NULL DEFAULT 0",
+                [],
+            )?;
+        }
+        let unnumbered: Vec<String> = {
+            let mut stmt = conn.prepare(
+                "SELECT id FROM sessions WHERE seq_number <= 0 ORDER BY created_at ASC, rowid ASC",
+            )?;
+            let rows = stmt
+                .query_map([], |r| r.get::<_, String>(0))?
+                .filter_map(|r| r.ok())
+                .collect::<Vec<_>>();
+            rows
+        };
+        if !unnumbered.is_empty() {
+            let mut next_seq: i64 = conn.query_row(
+                "SELECT COALESCE(MAX(seq_number), 0) FROM sessions",
+                [],
+                |r| r.get(0),
+            )?;
+            for sid in unnumbered {
+                next_seq += 1;
+                conn.execute(
+                    "UPDATE sessions SET seq_number = ?1 WHERE id = ?2",
+                    params![next_seq, sid],
+                )?;
+            }
+        }
         Ok(())
     }
 
@@ -448,6 +489,14 @@ impl Database {
         let mut list = Vec::new();
         for item in rows.flatten() {
             if let Ok(spec) = serde_json::from_str::<TemplateSpec>(&item.6) {
+                let overlay_url = item
+                    .7
+                    .as_ref()
+                    .map(|f| format!("/api/templates/{}/file/{}", item.0, f));
+                let logo_url = item
+                    .8
+                    .as_ref()
+                    .map(|f| format!("/api/templates/{}/file/{}", item.0, f));
                 list.push(TemplateRecord {
                     id: item.0,
                     name: item.1,
@@ -458,6 +507,8 @@ impl Database {
                     spec,
                     overlay_file: item.7,
                     logo_file: item.8,
+                    overlay_url,
+                    logo_url,
                     created_at: item.9,
                     updated_at: item.10,
                 });
@@ -494,6 +545,14 @@ impl Database {
 
         if let Some(item) = row {
             let spec: TemplateSpec = serde_json::from_str(&item.6)?;
+            let overlay_url = item
+                .7
+                .as_ref()
+                .map(|f| format!("/api/templates/{}/file/{}", item.0, f));
+            let logo_url = item
+                .8
+                .as_ref()
+                .map(|f| format!("/api/templates/{}/file/{}", item.0, f));
             return Ok(Some(TemplateRecord {
                 id: item.0,
                 name: item.1,
@@ -504,6 +563,8 @@ impl Database {
                 spec,
                 overlay_file: item.7,
                 logo_file: item.8,
+                overlay_url,
+                logo_url,
                 created_at: item.9,
                 updated_at: item.10,
             }));
@@ -537,6 +598,8 @@ impl Database {
             spec: spec.clone(),
             overlay_file: None,
             logo_file: None,
+            overlay_url: None,
+            logo_url: None,
             created_at: now.clone(),
             updated_at: now,
         })
@@ -604,7 +667,7 @@ impl Database {
         template_snapshot_json: Option<&str>,
         filter_used: &str,
         retention_days: u32,
-    ) -> Result<()> {
+    ) -> Result<i64> {
         let now = Utc::now();
         let expires_at = if retention_days > 0 {
             Some((now + Duration::days(retention_days as i64)).to_rfc3339())
@@ -612,13 +675,19 @@ impl Database {
             None
         };
         let conn = self.conn.lock().unwrap();
+        let next_seq: i64 = conn.query_row(
+            "SELECT COALESCE(MAX(seq_number), 0) + 1 FROM sessions",
+            [],
+            |r| r.get(0),
+        )?;
         conn.execute(
             "INSERT INTO sessions (
-                id, gallery_token, event_name, template_id, template_name, template_version,
+                id, seq_number, gallery_token, event_name, template_id, template_name, template_version,
                 template_snapshot_json, status, filter_used, created_at, expires_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'pending', ?8, ?9, ?10)",
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'pending', ?9, ?10, ?11)",
             params![
                 id,
+                next_seq,
                 gallery_token,
                 event_name,
                 template_id,
@@ -630,7 +699,7 @@ impl Database {
                 expires_at
             ],
         )?;
-        Ok(())
+        Ok(next_seq)
     }
 
     pub fn record_session_file(
@@ -720,7 +789,7 @@ impl Database {
         let row = {
             let conn = self.conn.lock().unwrap();
             conn.query_row(
-                "SELECT id, gallery_token, event_name, template_id, template_name, template_version,
+                "SELECT id, seq_number, gallery_token, event_name, template_id, template_name, template_version,
                         template_snapshot_json, status, filter_used, photo_count, total_bytes,
                         has_gif, has_print, created_at, completed_at, expires_at
                  FROM sessions WHERE id = ?1",
@@ -728,21 +797,22 @@ impl Database {
                 |r| {
                     Ok((
                         r.get::<_, String>(0)?,
-                        r.get::<_, String>(1)?,
+                        r.get::<_, i64>(1)?,
                         r.get::<_, String>(2)?,
-                        r.get::<_, Option<String>>(3)?,
-                        r.get::<_, String>(4)?,
-                        r.get::<_, i64>(5)?,
-                        r.get::<_, Option<String>>(6)?,
-                        r.get::<_, String>(7)?,
+                        r.get::<_, String>(3)?,
+                        r.get::<_, Option<String>>(4)?,
+                        r.get::<_, String>(5)?,
+                        r.get::<_, i64>(6)?,
+                        r.get::<_, Option<String>>(7)?,
                         r.get::<_, String>(8)?,
-                        r.get::<_, i64>(9)?,
+                        r.get::<_, String>(9)?,
                         r.get::<_, i64>(10)?,
-                        r.get::<_, i64>(11)? != 0,
+                        r.get::<_, i64>(11)?,
                         r.get::<_, i64>(12)? != 0,
-                        r.get::<_, String>(13)?,
-                        r.get::<_, Option<String>>(14)?,
+                        r.get::<_, i64>(13)? != 0,
+                        r.get::<_, String>(14)?,
                         r.get::<_, Option<String>>(15)?,
+                        r.get::<_, Option<String>>(16)?,
                     ))
                 },
             )
@@ -751,26 +821,27 @@ impl Database {
 
         if let Some(item) = row {
             let files = self.list_session_files(&item.0)?;
-            let snapshot = item.6.and_then(|s| serde_json::from_str::<TemplateSpec>(&s).ok());
-            let gallery_url = format!("{}/p/{}", public_base.trim_end_matches('/'), item.1);
+            let snapshot = item.7.and_then(|s| serde_json::from_str::<TemplateSpec>(&s).ok());
+            let gallery_url = format!("{}/p/{}", public_base.trim_end_matches('/'), item.2);
             return Ok(Some(SessionRecord {
                 id: item.0,
-                gallery_token: item.1,
+                seq_number: item.1,
+                gallery_token: item.2,
                 gallery_url,
-                event_name: item.2,
-                template_id: item.3,
-                template_name: item.4,
-                template_version: item.5,
+                event_name: item.3,
+                template_id: item.4,
+                template_name: item.5,
+                template_version: item.6,
                 template_snapshot: snapshot,
-                status: item.7,
-                filter_used: item.8,
-                photo_count: item.9,
-                total_bytes: item.10,
-                has_gif: item.11,
-                has_print: item.12,
-                created_at: item.13,
-                completed_at: item.14,
-                expires_at: item.15,
+                status: item.8,
+                filter_used: item.9,
+                photo_count: item.10,
+                total_bytes: item.11,
+                has_gif: item.12,
+                has_print: item.13,
+                created_at: item.14,
+                completed_at: item.15,
+                expires_at: item.16,
                 files,
             }));
         }
@@ -862,6 +933,12 @@ impl Database {
         let bytes: i64 = conn.query_row("SELECT COALESCE(SUM(total_bytes), 0) FROM sessions", [], |r| r.get(0))?;
         Ok((total, ready, pending, tpls, bytes))
     }
+
+    pub fn count_session_files(&self) -> Result<i64> {
+        let conn = self.conn.lock().unwrap();
+        let files: i64 = conn.query_row("SELECT COUNT(*) FROM session_files", [], |r| r.get(0))?;
+        Ok(files)
+    }
 }
 
 fn default_templates() -> Vec<(&'static str, &'static str, &'static str, &'static str, TemplateSpec)> {
@@ -880,6 +957,9 @@ fn default_templates() -> Vec<(&'static str, &'static str, &'static str, &'stati
                     border_color: Some("#DEDAD0".to_string()),
                     border_width: Some(6.0),
                     corner_radius: Some(0.0),
+                    overlay_layer: "over".to_string(),
+                    overlay_fit: "fill".to_string(),
+                    overlay_opacity: 1.0,
                 },
                 slots: vec![
                     PhotoSlot { id: "s1".into(), x: 40.0, y: 120.0, width: 520.0, height: 420.0, rotation: 0.0, radius: 14.0, fit: "cover".into(), label: Some("Foto 1".into()), frame_color: None, frame_width: None },
@@ -928,6 +1008,9 @@ fn default_templates() -> Vec<(&'static str, &'static str, &'static str, &'stati
                     border_color: Some("#D97757".to_string()),
                     border_width: Some(4.0),
                     corner_radius: Some(0.0),
+                    overlay_layer: "over".to_string(),
+                    overlay_fit: "fill".to_string(),
+                    overlay_opacity: 1.0,
                 },
                 slots: vec![
                     PhotoSlot { id: "s1".into(), x: 42.0, y: 120.0, width: 516.0, height: 420.0, rotation: 0.0, radius: 10.0, fit: "cover".into(), label: Some("Foto 1".into()), frame_color: Some("#33322E".into()), frame_width: Some(3.0) },
@@ -975,6 +1058,9 @@ fn default_templates() -> Vec<(&'static str, &'static str, &'static str, &'stati
                     border_color: Some("#DEDAD0".to_string()),
                     border_width: Some(8.0),
                     corner_radius: Some(0.0),
+                    overlay_layer: "over".to_string(),
+                    overlay_fit: "fill".to_string(),
+                    overlay_opacity: 1.0,
                 },
                 slots: vec![
                     PhotoSlot { id: "s1".into(), x: 60.0, y: 165.0, width: 520.0, height: 610.0, rotation: 0.0, radius: 18.0, fit: "cover".into(), label: Some("Foto 1".into()), frame_color: None, frame_width: None },
@@ -1024,6 +1110,9 @@ fn default_templates() -> Vec<(&'static str, &'static str, &'static str, &'stati
                     border_color: None,
                     border_width: Some(0.0),
                     corner_radius: Some(0.0),
+                    overlay_layer: "over".to_string(),
+                    overlay_fit: "fill".to_string(),
+                    overlay_opacity: 1.0,
                 },
                 slots: vec![
                     PhotoSlot { id: "s1".into(), x: 110.0, y: 120.0, width: 540.0, height: 500.0, rotation: -3.5, radius: 6.0, fit: "cover".into(), label: Some("Pose 1".into()), frame_color: Some("#FFFFFF".into()), frame_width: Some(26.0) },

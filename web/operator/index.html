@@ -5,6 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Capture Studio — RustBooth</title>
   <link rel="stylesheet" href="/assets/theme.css" />
+  <style>
+    .preview-tabs { display:flex; gap:0.35rem; margin-bottom:0.65rem; }
+    .preview-tab { flex:1; padding:0.4rem 0.65rem; border-radius:var(--radius-sm); border:1px solid var(--border); background:var(--bg-subtle); color:var(--text-secondary); font-size:0.8rem; font-weight:600; cursor:pointer; }
+    .preview-tab.active { background:var(--accent-soft); color:var(--accent); border-color:var(--accent); }
+    .session-tag { display:inline-flex; gap:0.35rem; align-items:center; font-size:0.78rem; color:var(--text-muted); margin-bottom:0.15rem; }
+  </style>
 </head>
 <body>
   <header class="topbar" id="app-topbar"></header>
@@ -12,9 +18,10 @@
     <div class="page-header">
       <div>
         <h1>Capture Studio</h1>
-        <p>Ambil foto, susun strip/grid di browser, buat GIF lokal, dan dapatkan QR Code dari VPS.</p>
+        <p>Ambil foto, susun strip/grid di browser, buat GIF lokal, cetak lembar bersih dengan QR Code VPS.</p>
       </div>
       <div style="display:flex;gap:0.5rem;align-items:center;">
+        <a class="btn btn-sm" href="/client" target="_blank" rel="noopener">Buka Layar Client ↗</a>
         <span class="badge badge-accent" id="offline-queue-badge" hidden>0 Offline</span>
         <button type="button" class="btn btn-sm" id="sync-offline-btn" hidden>Sinkronkan Antrean</button>
       </div>
@@ -26,8 +33,8 @@
           <video id="camera-video" autoplay playsinline muted class="mirrored"></video>
           <div class="viewfinder-placeholder" id="camera-placeholder">
             <div style="font-weight:600;color:var(--text);">Kamera belum aktif</div>
-            <div style="font-size:0.84rem;max-width:340px;">
-              Klik <strong>Aktifkan Kamera</strong> di bawah. Pada IP VPS non-HTTPS, browser hanya mengizinkan kamera di <code>localhost</code> atau HTTPS.
+            <div style="font-size:0.84rem;max-width:360px;">
+              Klik <strong>Aktifkan Kamera</strong> di bawah. Browser hanya mengizinkan kamera pada <code>localhost</code> atau koneksi <code>https://</code>.
             </div>
           </div>
           <div class="countdown-overlay" id="countdown-overlay">
@@ -62,6 +69,7 @@
             <button type="button" class="chip" data-sec="0">0s</button>
             <button type="button" class="chip active" data-sec="3">3s</button>
             <button type="button" class="chip" data-sec="5">5s</button>
+            <button type="button" class="chip" data-sec="10">10s</button>
           </div>
         </div>
 
@@ -77,12 +85,16 @@
           </div>
           <div class="field">
             <label for="event-name">Nama Acara (opsional)</label>
-            <input class="input" id="event-name" type="text" placeholder="Contoh: RustBooth Demo Day" />
+            <input class="input" id="event-name" type="text" placeholder="RustBooth Session" />
           </div>
         </section>
 
         <section class="card">
           <h2 class="card-title">Preview Hasil</h2>
+          <div class="preview-tabs" role="tablist">
+            <button type="button" class="preview-tab active" data-mode="strip">Strip / Grid</button>
+            <button type="button" class="preview-tab" data-mode="print">Lembar Cetak + QR</button>
+          </div>
           <div class="preview-canvas-wrap">
             <canvas id="preview-canvas"></canvas>
           </div>
@@ -99,6 +111,10 @@
           <div class="qr-result-box" id="qr-result-box" hidden>
             <img id="qr-result-img" alt="QR Code Galeri Publik" />
             <div class="qr-meta">
+              <div class="session-tag">
+                <strong id="qr-seq-label">Sesi #1</strong>
+                <span class="mono" id="qr-token-label"></span>
+              </div>
               <div style="font-weight:600;font-size:0.9rem;">QR Galeri Siap!</div>
               <div class="qr-url mono" id="qr-result-url"></div>
               <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
@@ -111,8 +127,6 @@
       </aside>
     </div>
   </main>
-
-  <div id="print-sheet-container"><img id="print-sheet-img" alt="Lembar cetak" /></div>
 
   <script src="/assets/common.js"></script>
   <script src="/assets/idb.js"></script>
@@ -133,6 +147,11 @@
       const btnPrint = document.getElementById("btn-print");
       const btnDownload = document.getElementById("btn-download-local");
       const qrBox = document.getElementById("qr-result-box");
+      const eventNameInput = document.getElementById("event-name");
+
+      // Separate offscreen CLEAN canvas (strip/grid WITHOUT QR) and PRINT canvas (sheet WITH QR)
+      const cleanCanvas = document.createElement("canvas");
+      const printCanvas = document.createElement("canvas");
 
       let templates = [];
       let activeTpl = null;
@@ -144,20 +163,25 @@
       let currentSession = null;
       let currentQrImg = null;
       let currentOverlayImg = null;
+      let currentLogoImg = null;
+      let previewMode = "strip"; // "strip" | "print"
+      let defaultEventName = "RustBooth Session";
       let liveBroadcastTimer = null;
+      let finalRevealTimer = null;
 
-      // Sinkronisasi real-time ke tab Layar Client (monitor eksternal)
+      // Sync channel to external Client Display tab (/client)
       const clientChannel = typeof BroadcastChannel !== "undefined"
         ? new BroadcastChannel("rustbooth_client_screen")
         : null;
       const liveCanvas = document.createElement("canvas");
+
       function startLiveBroadcast() {
         if (!clientChannel || liveBroadcastTimer) return;
         liveBroadcastTimer = setInterval(() => {
           if (!stream || !video.videoWidth || !video.videoHeight) return;
           try {
-            const w = 640;
-            const h = Math.round((video.videoHeight / video.videoWidth) * w) || 480;
+            const w = 960;
+            const h = Math.round((video.videoHeight / video.videoWidth) * w) || 720;
             liveCanvas.width = w;
             liveCanvas.height = h;
             const lctx = liveCanvas.getContext("2d");
@@ -171,31 +195,68 @@
             lctx.restore();
             clientChannel.postMessage({
               type: "LIVE_FRAME",
-              frame: liveCanvas.toDataURL("image/jpeg", 0.65),
+              frame: liveCanvas.toDataURL("image/jpeg", 0.68),
             });
           } catch {}
-        }, 125);
+        }, 100);
       }
-      function pushClientScreen(extra = {}) {
+
+      function persistAndPostClient(payload) {
         try {
-          const filled = photos.filter(Boolean).length;
-          const payload = {
-            eventName: document.getElementById("event-name").value.trim() || "RustBooth",
-            statusText: currentSession?.gallery_url
-              ? "Foto Siap · Scan QR"
-              : (filled > 0 ? `Mengambil Foto (${filled}/${activeTpl?.spec?.slots?.length || 0})` : "Menunggu Foto"),
-            imageUrl: filled > 0 ? previewCanvas.toDataURL("image/jpeg", 0.82) : "",
-            qrUrl: currentSession?.qr_svg_url || "",
-            ...extra,
-          };
           localStorage.setItem("rb_client_screen_state", JSON.stringify(payload));
           clientChannel?.postMessage(payload);
         } catch {}
       }
+
+      function pushClientFinal(extra = {}) {
+        const total = activeTpl?.spec?.slots?.length || 0;
+        const filled = photos.filter(Boolean).length;
+        const ev = eventNameInput.value.trim() || defaultEventName;
+        if (filled === 0) {
+          persistAndPostClient({
+            eventName: ev,
+            statusText: "Siap · Layar Client",
+            phase: "live",
+            finalImageUrl: "",
+            qrUrl: "",
+            ...extra,
+          });
+          return;
+        }
+        const payload = {
+          eventName: ev,
+          statusText: currentSession?.gallery_url
+            ? `Sesi #${currentSession.seq_number || "-"} · Scan QR`
+            : `Semua Foto Selesai (${filled}/${total})`,
+          phase: filled >= total || currentSession?.gallery_url ? "final" : "live",
+          finalImageUrl: cleanCanvas.toDataURL("image/jpeg", 0.85),
+          qrUrl: currentSession?.qr_svg_url || "",
+          galleryToken: currentSession?.gallery_token || "",
+          ...extra,
+        };
+        persistAndPostClient(payload);
+      }
+
       if (clientChannel) {
         clientChannel.onmessage = (e) => {
-          if (e.data && e.data.type === "REQUEST_STATE") pushClientScreen();
+          if (e.data && e.data.type === "REQUEST_STATE") {
+            pushClientFinal();
+          }
         };
+      }
+
+      // Preview tabs
+      document.querySelectorAll(".preview-tab").forEach(tab => {
+        tab.addEventListener("click", () => {
+          previewMode = tab.dataset.mode || "strip";
+          document.querySelectorAll(".preview-tab").forEach(t => t.classList.toggle("active", t === tab));
+          drawVisiblePreview();
+        });
+      });
+
+      function setPreviewTab(mode) {
+        previewMode = mode;
+        document.querySelectorAll(".preview-tab").forEach(t => t.classList.toggle("active", t.dataset.mode === mode));
       }
 
       // Build filter chips
@@ -209,18 +270,20 @@
           filterChips.querySelectorAll(".chip").forEach(c => c.classList.remove("active"));
           b.classList.add("active");
           video.style.filter = val.css;
-          renderPreview();
+          renderCleanAndPreview();
         });
         filterChips.appendChild(b);
       });
 
       // Timer chips
-      document.querySelectorAll("#timer-chips .chip").forEach(chip => {
-        chip.addEventListener("click", () => {
-          countdownSec = Number(chip.dataset.sec || 3);
-          document.querySelectorAll("#timer-chips .chip").forEach(c => c.classList.remove("active"));
-          chip.classList.add("active");
+      function setCountdownChip(sec) {
+        countdownSec = sec;
+        document.querySelectorAll("#timer-chips .chip").forEach(c => {
+          c.classList.toggle("active", Number(c.dataset.sec) === sec);
         });
+      }
+      document.querySelectorAll("#timer-chips .chip").forEach(chip => {
+        chip.addEventListener("click", () => setCountdownChip(Number(chip.dataset.sec || 0)));
       });
 
       function renderSlots() {
@@ -239,6 +302,7 @@
           if (photos[i]) {
             const img = document.createElement("img");
             img.src = photos[i].dataUrl;
+            img.style.filter = RBRenderer.getFilterCss(activeFilter);
             slot.appendChild(img);
             const act = document.createElement("div");
             act.className = "shot-slot-actions";
@@ -247,7 +311,13 @@
             retake.type = "button";
             retake.className = "shot-retake-btn";
             retake.textContent = "Hapus";
-            retake.onclick = () => { photos[i] = null; renderSlots(); renderPreview(); };
+            retake.onclick = () => {
+              photos[i] = null;
+              clearTimeout(finalRevealTimer);
+              renderSlots();
+              renderCleanAndPreview();
+              pushClientFinal({ phase: "live" });
+            };
             act.appendChild(retake);
             slot.appendChild(act);
           } else {
@@ -257,62 +327,81 @@
         }
       }
 
-      async function loadTemplateOverlay() {
+      async function loadTemplateAssets() {
         currentOverlayImg = null;
-        if (activeTpl && activeTpl.overlay_url) {
-          currentOverlayImg = await RBRenderer.loadImage(activeTpl.overlay_url);
-        }
+        currentLogoImg = null;
+        if (!activeTpl) return;
+        const [ov, lg] = await Promise.all([
+          activeTpl.overlay_url ? RBRenderer.loadImage(activeTpl.overlay_url) : Promise.resolve(null),
+          activeTpl.logo_url ? RBRenderer.loadImage(activeTpl.logo_url) : Promise.resolve(null),
+        ]);
+        currentOverlayImg = ov;
+        currentLogoImg = lg;
       }
 
-      function renderPreview() {
+      function renderCleanCanvas() {
         if (!activeTpl) return;
         const imgs = photos.map(p => (p ? p.img : null));
-        RBRenderer.renderPhotoCanvas(previewCanvas, activeTpl.spec, imgs, {
+        RBRenderer.renderPhotoCanvas(cleanCanvas, activeTpl.spec, imgs, {
           filter: activeFilter,
-          eventName: document.getElementById("event-name").value.trim() || "RustBooth",
+          eventName: eventNameInput.value.trim() || defaultEventName,
           sessionCode: currentSession?.gallery_token || "",
           overlayImg: currentOverlayImg,
+          logoImg: currentLogoImg,
         });
-        // Jika QR VPS sudah siap dan opsi show_qr aktif, tampilkan juga di dalam frame preview
-        if (currentQrImg && activeTpl.spec?.print?.show_qr !== false) {
-          const p = activeTpl.spec.print || { paper_width_mm: 101.6, paper_height_mm: 152.4, qr_size_mm: 18, qr_x_mm: 76, qr_y_mm: 126, qr_position_mode: "bottom-right" };
-          const ctx = previewCanvas.getContext("2d");
-          const cw = previewCanvas.width;
-          const ch = previewCanvas.height;
-          const sx = cw / (p.paper_width_mm || 101.6);
-          const sy = ch / (p.paper_height_mm || 152.4);
-          const qw = Math.max(48, (p.qr_size_mm || 18) * sx);
-          const qh = qw;
-          let qx;
-          if (p.qr_position_mode === "bottom-center") qx = (cw - qw) / 2;
-          else if (p.qr_position_mode === "bottom-right") qx = cw - qw - Math.max(16, 4.5 * sx);
-          else qx = (p.qr_x_mm ?? 76) * sx;
-          const qy = Math.min(ch - qh - 14, (p.qr_y_mm ?? 126) * sy);
-          const pad = Math.max(6, Math.round(qw * 0.08));
-          ctx.save();
-          ctx.fillStyle = "#FFFFFF";
-          ctx.shadowColor = "rgba(0,0,0,0.22)";
-          ctx.shadowBlur = 10;
-          ctx.fillRect(qx - pad, qy - pad, qw + pad * 2, qh + pad * 2);
-          ctx.shadowColor = "transparent";
-          ctx.imageSmoothingEnabled = false;
-          ctx.drawImage(currentQrImg, qx, qy, qw, qh);
-          ctx.imageSmoothingEnabled = true;
-          ctx.restore();
-        }
-        pushClientScreen();
+      }
+
+      function renderPrintCanvas(dpi = 240) {
+        if (!activeTpl) return;
+        RBRenderer.renderPrintSheetCanvas(printCanvas, activeTpl.spec, cleanCanvas, currentQrImg, {
+          dpi,
+          sessionCode: currentSession?.gallery_token || "",
+        });
+      }
+
+      function drawVisiblePreview() {
+        if (!activeTpl) return;
+        const src = previewMode === "print" ? (renderPrintCanvas(180), printCanvas) : cleanCanvas;
+        previewCanvas.width = src.width;
+        previewCanvas.height = src.height;
+        const ctx = previewCanvas.getContext("2d");
+        ctx.clearRect(0, 0, previewCanvas.width, previewCanvas.height);
+        ctx.drawImage(src, 0, 0);
+      }
+
+      function renderCleanAndPreview() {
+        renderCleanCanvas();
+        drawVisiblePreview();
+      }
+
+      async function loadInitialSettings() {
+        try {
+          const res = await RB.apiFetch("/api/settings");
+          if (res.ok) {
+            const data = await res.json();
+            const s = data.settings || {};
+            if (s.default_event_name) {
+              defaultEventName = s.default_event_name;
+              eventNameInput.placeholder = s.default_event_name;
+            }
+            if ([0, 3, 5, 10].includes(Number(s.default_countdown_sec))) {
+              setCountdownChip(Number(s.default_countdown_sec));
+            }
+          }
+        } catch {}
       }
 
       async function loadTemplates() {
         try {
           const res = await RB.apiFetch("/api/templates");
           templates = await res.json();
-          tplSelect.innerHTML = templates.map(t => `<option value="${RB.esc(t.id)}">${RB.esc(t.name)}</option>`).join("");
+          tplSelect.innerHTML = templates.map(t => `<option value="${RB.esc(t.id)}">${RB.esc(t.name)} (${t.spec.slots.length} slot)</option>`).join("");
           activeTpl = templates[0] || null;
           photos = activeTpl ? new Array(activeTpl.spec.slots.length).fill(null) : [];
-          await loadTemplateOverlay();
+          await loadTemplateAssets();
           renderSlots();
-          renderPreview();
+          renderCleanAndPreview();
+          pushClientFinal({ phase: "live" });
         } catch (err) {
           RB.toast("Gagal memuat template: " + err.message, "danger");
         }
@@ -324,12 +413,20 @@
         currentSession = null;
         currentQrImg = null;
         qrBox.hidden = true;
-        await loadTemplateOverlay();
+        setPreviewTab("strip");
+        await loadTemplateAssets();
         renderSlots();
-        renderPreview();
+        renderCleanAndPreview();
+        clientChannel?.postMessage({
+          type: "SESSION_RESET",
+          eventName: eventNameInput.value.trim() || defaultEventName,
+          statusText: `Template: ${activeTpl?.name || "-"}`,
+        });
       });
 
-      document.getElementById("event-name").addEventListener("input", renderPreview);
+      eventNameInput.addEventListener("input", () => {
+        renderCleanAndPreview();
+      });
 
       document.getElementById("btn-mirror").addEventListener("click", (e) => {
         mirrored = !mirrored;
@@ -346,7 +443,10 @@
         }
         try {
           if (stream) stream.getTracks().forEach(t => t.stop());
-          stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 960 } }, audio: false });
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { width: { ideal: 1280 }, height: { ideal: 960 } },
+            audio: false,
+          });
           video.srcObject = stream;
           placeholder.style.display = "none";
           startLiveBroadcast();
@@ -379,6 +479,36 @@
         return { dataUrl, img, canvas: c };
       }
 
+      function handleAfterShot(shot, shotIndex) {
+        const total = activeTpl?.spec?.slots?.length || 0;
+        const filled = photos.filter(Boolean).length;
+        const isComplete = filled >= total && total > 0;
+
+        renderSlots();
+        renderCleanAndPreview();
+
+        // Client screen: ALWAYS show the RAW captured photo first!
+        clearTimeout(finalRevealTimer);
+        clientChannel?.postMessage({
+          type: "RAW_SHOT",
+          imageUrl: shot.dataUrl,
+          shotIndex: shotIndex + 1,
+          totalSlots: total,
+          isComplete,
+          durationMs: isComplete ? 1800 : 2500,
+          caption: isComplete
+            ? `Foto #${shotIndex + 1}/${total} selesai! Menyusun bingkai...`
+            : `Foto #${shotIndex + 1} dari ${total}`,
+        });
+
+        // Once all slots are complete, reveal the framed final result on Client Screen
+        if (isComplete) {
+          finalRevealTimer = setTimeout(() => {
+            pushClientFinal({ phase: "final", showFinal: true });
+          }, 1850);
+        }
+      }
+
       btnCapture.addEventListener("click", async () => {
         if (!activeTpl) return;
         const emptyIdx = photos.findIndex(p => !p);
@@ -398,21 +528,22 @@
           for (let s = countdownSec; s >= 1; s--) {
             num.textContent = String(s);
             clientChannel?.postMessage({ type: "COUNTDOWN", value: s });
-            await new Promise(r => setTimeout(r, 850));
+            await new Promise(r => setTimeout(r, 880));
           }
           clientChannel?.postMessage({ type: "COUNTDOWN", value: 0 });
           ov.classList.remove("active");
         }
         const shot = await captureFrame();
         photos[emptyIdx] = shot;
-        renderSlots();
-        renderPreview();
+        handleAfterShot(shot, emptyIdx);
         btnCapture.disabled = false;
       });
 
       document.getElementById("manual-upload-input").addEventListener("change", async (e) => {
         if (!activeTpl) return;
         const files = Array.from(e.target.files || []);
+        let lastShot = null;
+        let lastIdx = -1;
         for (const f of files) {
           const idx = photos.findIndex(p => !p);
           if (idx === -1) break;
@@ -422,41 +553,60 @@
             reader.readAsDataURL(f);
           });
           const img = await RBRenderer.loadImage(dataUrl);
-          if (img) photos[idx] = { dataUrl, img };
+          if (img) {
+            lastShot = { dataUrl, img };
+            photos[idx] = lastShot;
+            lastIdx = idx;
+          }
         }
         e.target.value = "";
-        renderSlots();
-        renderPreview();
+        if (lastShot) {
+          handleAfterShot(lastShot, lastIdx);
+        }
       });
 
       document.getElementById("btn-reset-session").addEventListener("click", () => {
+        clearTimeout(finalRevealTimer);
         photos = activeTpl ? new Array(activeTpl.spec.slots.length).fill(null) : [];
         currentSession = null;
         currentQrImg = null;
         qrBox.hidden = true;
+        setPreviewTab("strip");
         renderSlots();
-        renderPreview();
+        renderCleanAndPreview();
+        clientChannel?.postMessage({
+          type: "SESSION_RESET",
+          eventName: eventNameInput.value.trim() || defaultEventName,
+          statusText: "Siap · Sesi Baru",
+        });
       });
 
       btnDownload.addEventListener("click", () => {
+        const isPrint = previewMode === "print";
+        if (isPrint) renderPrintCanvas(240);
+        const target = isPrint ? printCanvas : cleanCanvas;
         const a = document.createElement("a");
-        a.download = `rustbooth-${Date.now()}.png`;
-        a.href = previewCanvas.toDataURL("image/png");
+        const suffix = isPrint ? "print" : "strip";
+        const code = currentSession?.gallery_token || Date.now();
+        a.download = `rustbooth-${code}-${suffix}.png`;
+        a.href = target.toDataURL("image/png");
         a.click();
       });
 
       btnPrint.addEventListener("click", async () => {
-        const printCanvas = document.createElement("canvas");
-        let qrImg = null;
-        if (currentSession?.qr_png_url) {
-          qrImg = await RBRenderer.loadImage(currentSession.qr_png_url);
+        if (!activeTpl) return;
+        renderCleanCanvas();
+        if (currentSession?.qr_png_url && !currentQrImg) {
+          currentQrImg = await RBRenderer.loadImage(currentSession.qr_png_url);
         }
-        RBRenderer.renderPrintSheetCanvas(printCanvas, activeTpl.spec, previewCanvas, qrImg, {
-          sessionCode: currentSession?.session_code || "",
-        });
-        const imgEl = document.getElementById("print-sheet-img");
-        imgEl.src = printCanvas.toDataURL("image/png");
-        window.print();
+        renderPrintCanvas(300);
+        const p = activeTpl.spec.print || {};
+        await RBRenderer.printSheetImage(
+          printCanvas.toDataURL("image/png"),
+          p.paper_width_mm || 101.6,
+          p.paper_height_mm || 152.4,
+          `RustBooth ${currentSession?.gallery_token || ""}`
+        );
       });
 
       btnSave.addEventListener("click", async () => {
@@ -465,13 +615,14 @@
         btnSave.disabled = true;
         btnSave.textContent = "Mengunggah...";
         try {
-          // 1. Init session on VPS -> get token & QR URL
+          // 1. Init session on VPS -> get seq_number, gallery_token, gallery_url & QR endpoints
           const initRes = await RB.apiFetch("/api/sessions", {
             method: "POST",
             json: {
               template_id: activeTpl.id,
-              event_name: document.getElementById("event-name").value.trim(),
+              event_name: eventNameInput.value.trim() || defaultEventName,
               filter_used: activeFilter || "none",
+              template_snapshot: activeTpl.spec,
             },
           });
           if (!initRes.ok) {
@@ -479,19 +630,20 @@
             throw new Error(errData.error || `Gagal membuat sesi di server (HTTP ${initRes.status}).`);
           }
           currentSession = await initRes.json();
-          const qrImg = await RBRenderer.loadImage(currentSession.qr_png_url);
-          currentQrImg = qrImg;
-          renderPreview();
 
-          // 2. Upload final strip (with QR baked in), print sheet, raw photos, and GIF
+          // Load crisp VPS QR PNG
+          currentQrImg = await RBRenderer.loadImage(currentSession.qr_png_url);
+
+          // 2. Render CLEAN strip/grid (NO QR baked in!) + PRINT sheet (WITH QR stamped cleanly ONCE!)
+          renderCleanCanvas();
+          renderPrintCanvas(240);
+
+          const exp = activeTpl.spec.export || {};
           const fd = new FormData();
-          const finalBlob = await RBRenderer.canvasToBlob(previewCanvas, "png");
-          fd.append("final", finalBlob, "final.png");
+          const finalFmt = exp.format === "jpeg" || exp.format === "jpg" ? "jpeg" : "png";
+          const finalBlob = await RBRenderer.canvasToBlob(cleanCanvas, finalFmt, exp.quality || 0.92);
+          fd.append("final", finalBlob, `final.${finalFmt === "jpeg" ? "jpg" : "png"}`);
 
-          const printCanvas = document.createElement("canvas");
-          RBRenderer.renderPrintSheetCanvas(printCanvas, activeTpl.spec, previewCanvas, qrImg, {
-            sessionCode: currentSession.gallery_token || "",
-          });
           const printBlob = await RBRenderer.canvasToBlob(printCanvas, "png");
           fd.append("print", printBlob, "print.png");
 
@@ -500,11 +652,11 @@
             fd.append("raw", rawBlob, `raw_${i + 1}.jpg`);
           }
 
-          if (filled.length >= 2) {
+          if (filled.length >= 2 && exp.gif_enabled !== false) {
             const gifBlob = await RBGif.createGIFBlob(
               filled.map(p => p.img),
-              480,
-              550,
+              exp.gif_width || 480,
+              exp.gif_delay_ms || 550,
               RBRenderer.getFilterCss(activeFilter)
             );
             if (gifBlob) fd.append("gif", gifBlob, "animation.gif");
@@ -519,13 +671,25 @@
             throw new Error(errData.error || `Gagal mengunggah file sesi (HTTP ${upRes.status}).`);
           }
 
+          document.getElementById("qr-seq-label").textContent = `Sesi #${currentSession.seq_number || "-"}`;
+          document.getElementById("qr-token-label").textContent = currentSession.gallery_token || "";
           document.getElementById("qr-result-img").src = currentSession.qr_svg_url;
           document.getElementById("qr-result-url").textContent = currentSession.gallery_url;
           document.getElementById("btn-open-gallery").href = currentSession.gallery_url;
           document.getElementById("btn-copy-qr-url").onclick = () => RB.copyText(currentSession.gallery_url);
           qrBox.hidden = false;
-          pushClientScreen({ statusText: "Foto Siap · Scan QR", qrUrl: currentSession.qr_svg_url });
-          RB.toast("Sesi tersimpan & QR Code siap!", "success");
+
+          setPreviewTab("print");
+          drawVisiblePreview();
+
+          clearTimeout(finalRevealTimer);
+          pushClientFinal({
+            phase: "final",
+            showFinal: true,
+            qrUrl: currentSession.qr_svg_url,
+            galleryToken: currentSession.gallery_token,
+          });
+          RB.toast(`Sesi #${currentSession.seq_number || "-"} tersimpan & QR siap!`, "success");
         } catch (err) {
           RB.toast("Gagal simpan: " + err.message, "danger");
         } finally {
@@ -534,6 +698,7 @@
         }
       });
 
+      await loadInitialSettings();
       await loadTemplates();
       startCamera(true);
     })();

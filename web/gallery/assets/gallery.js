@@ -4,7 +4,8 @@
   const title = document.getElementById("g-title");
   const sub = document.getElementById("g-sub");
   const content = document.getElementById("g-content");
-  const btnZip = document.getElementById("btn-zip");
+  const btnAll = document.getElementById("btn-download-all");
+  const hint = document.getElementById("g-hint");
 
   function esc(str) {
     return String(str ?? "")
@@ -23,6 +24,17 @@
     return f.filename;
   }
 
+  function triggerDownload(url, filename) {
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename || "";
+    a.rel = "noopener";
+    a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => a.remove(), 1200);
+  }
+
   try {
     const res = await fetch(`/p/${encodeURIComponent(token)}/meta`);
     if (!res.ok) {
@@ -33,18 +45,40 @@
     title.textContent = meta.event_name || `Sesi #${meta.gallery_token || token}`;
     const files = meta.files || [];
     sub.textContent = `${meta.template_name || "RustBooth"} · Kode #${meta.gallery_token || token} · ${files.length} file`;
-    btnZip.href = `/p/${encodeURIComponent(token)}/download-all.zip`;
-    btnZip.hidden = false;
 
     if (!files.length) {
       content.innerHTML = `<div class="err">Belum ada file foto pada sesi ini.</div>`;
       return;
     }
 
+    btnAll.hidden = false;
+    hint.hidden = files.length <= 1;
+
+    btnAll.addEventListener("click", async () => {
+      if (btnAll.disabled) return;
+      btnAll.disabled = true;
+      const original = `Unduh Semua (${files.length} File)`;
+      for (let i = 0; i < files.length; i++) {
+        const f = files[i];
+        const dlUrl = f.download_url || `${f.url}?download=1`;
+        btnAll.textContent = `Mengunduh ${i + 1}/${files.length}...`;
+        triggerDownload(dlUrl, `rustbooth-${token}-${f.filename}`);
+        if (i < files.length - 1) {
+          await new Promise((r) => setTimeout(r, 450));
+        }
+      }
+      btnAll.textContent = "Semua Diunduh!";
+      setTimeout(() => {
+        btnAll.textContent = original;
+        btnAll.disabled = false;
+      }, 2200);
+    });
+    btnAll.textContent = `Unduh Semua (${files.length} File)`;
+
     content.innerHTML = `<div class="grid">${files.map((f) => `
       <article class="card">
         <img src="${esc(f.url)}" alt="${esc(f.filename)}" loading="lazy" />
-        <a class="btn btn-ghost" href="${esc(f.download_url || (f.url + "?download=1"))}">Unduh ${esc(labelFor(f))}</a>
+        <a class="btn btn-ghost" href="${esc(f.download_url || (f.url + "?download=1"))}" download="${esc(`rustbooth-${token}-${f.filename}`)}">Unduh ${esc(labelFor(f))}</a>
       </article>
     `).join("")}</div>`;
   } catch (err) {

@@ -5,6 +5,23 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Daftar Sesi — RustBooth</title>
   <link rel="stylesheet" href="/assets/theme.css" />
+  <style>
+    .filter-bar { display:flex; flex-wrap:wrap; gap:0.65rem; align-items:center; margin-bottom:1rem; }
+    .search-wrap { position:relative; flex:1; min-width:220px; max-width:380px; }
+    .search-wrap svg { position:absolute; left:0.7rem; top:50%; transform:translateY(-50%); color:var(--text-muted); pointer-events:none; }
+    .search-wrap .input { padding-left:2.2rem; }
+    .session-id-row { display:flex; justify-content:space-between; align-items:center; gap:0.5rem; flex-wrap:wrap; }
+    .session-seq { font-weight:700; font-size:0.95rem; color:var(--text); }
+    .session-token { font-size:0.78rem; color:var(--accent); font-family:var(--font-mono); }
+    .detail-files { display:grid; grid-template-columns:repeat(auto-fill, minmax(175px, 1fr)); gap:0.75rem; margin-top:0.85rem; }
+    .detail-file-card { background:var(--bg-subtle); border:1px solid var(--border); border-radius:var(--radius-sm); padding:0.55rem; display:flex; flex-direction:column; gap:0.45rem; }
+    .detail-file-card img { width:100%; height:150px; object-fit:contain; border-radius:6px; background:#0D0D0C; }
+    .detail-meta-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(145px, 1fr)); gap:0.6rem; padding:0.75rem; border-radius:var(--radius-md); background:var(--bg-subtle); border:1px solid var(--border); }
+    .detail-meta-item label { display:block; font-size:0.72rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.04em; }
+    .detail-meta-item div { font-size:0.88rem; font-weight:600; margin-top:0.1rem; word-break:break-all; }
+    .detail-qr-row { display:flex; flex-wrap:wrap; gap:0.9rem; align-items:center; margin-top:0.85rem; padding:0.75rem; border-radius:var(--radius-md); background:var(--bg-subtle); border:1px solid var(--border); }
+    .detail-qr-row img { width:92px; height:92px; background:#FFF; padding:4px; border-radius:8px; }
+  </style>
 </head>
 <body>
   <header class="topbar" id="app-topbar"></header>
@@ -12,38 +29,236 @@
     <div class="page-header">
       <div>
         <h1>Sesi Foto</h1>
-        <p>Riwayat sesi yang sudah tersimpan di VPS lengkap dengan tautan QR Code galeri publik.</p>
+        <p>Riwayat sesi foto yang tersimpan di VPS beserta nomor urut, preview file, QR Code, dan tautan galeri publik.</p>
+      </div>
+      <div style="display:flex;gap:0.5rem;">
+        <button type="button" class="btn btn-sm" id="btn-refresh">Muat Ulang</button>
       </div>
     </div>
+
+    <div class="filter-bar">
+      <div class="search-wrap">
+        <span id="search-icon"></span>
+        <input class="input" id="session-search" type="search" placeholder="Cari nomor, kode token, acara, template..." />
+      </div>
+      <select class="select" id="status-filter" style="width:auto;min-width:140px;">
+        <option value="all">Semua Status</option>
+        <option value="ready">Ready</option>
+        <option value="pending">Pending</option>
+      </select>
+      <span class="badge" id="sessions-count">0 sesi</span>
+    </div>
+
     <div class="session-cards-grid" id="sessions-grid"></div>
   </main>
+
+  <!-- Modal Detail & Preview Sesi -->
+  <div class="modal-backdrop" id="session-modal" hidden>
+    <div class="modal" style="width:min(860px, 100%);">
+      <div class="modal-header">
+        <h2 id="m-title">Detail Sesi</h2>
+        <button type="button" class="btn btn-icon btn-ghost" id="btn-close-modal" aria-label="Tutup">&times;</button>
+      </div>
+      <div id="m-body"></div>
+    </div>
+  </div>
+
   <script src="/assets/common.js"></script>
   <script>
     (async function () {
       await RB.mountShell("sessions");
+      document.getElementById("search-icon").innerHTML = RB.icon("search", 16);
+
       const grid = document.getElementById("sessions-grid");
-      const res = await RB.apiFetch("/api/sessions");
-      const list = await res.json();
-      if (!list.length) {
-        grid.innerHTML = `<div class="card" style="grid-column:1/-1;color:var(--text-muted);">Belum ada sesi foto yang tersimpan.</div>`;
-        return;
+      const searchEl = document.getElementById("session-search");
+      const statusEl = document.getElementById("status-filter");
+      const countEl = document.getElementById("sessions-count");
+      const modal = document.getElementById("session-modal");
+      const mTitle = document.getElementById("m-title");
+      const mBody = document.getElementById("m-body");
+
+      let allSessions = [];
+
+      function fileUrl(sessionId, filename, download = false) {
+        return `/api/sessions/${encodeURIComponent(sessionId)}/file/${encodeURIComponent(filename)}${download ? "?download=1" : ""}`;
       }
-      grid.innerHTML = list.map(s => `
-        <article class="card session-card">
-          <div class="session-thumb">
-            ${s.final_url ? `<img src="${RB.esc(s.final_url)}" alt="Hasil sesi ${RB.esc(s.session_code)}" />` : `<span>Tanpa preview</span>`}
+
+      function previewFileOf(s) {
+        const files = s.files || [];
+        return files.find(f => f.kind === "final")
+          || files.find(f => f.kind === "print")
+          || files.find(f => f.kind === "raw")
+          || files[0]
+          || null;
+      }
+
+      function kindLabel(f) {
+        if (f.kind === "final") return "Hasil Bingkai";
+        if (f.kind === "print") return "Lembar Cetak + QR";
+        if (f.kind === "gif") return "GIF Animasi";
+        if (f.kind === "raw") return f.filename;
+        return f.filename;
+      }
+
+      function formatSeq(s) {
+        return s.seq_number && s.seq_number > 0 ? `#${s.seq_number}` : "#-";
+      }
+
+      function statusBadgeClass(st) {
+        if (st === "ready") return "badge badge-success";
+        if (st === "pending") return "badge badge-warning";
+        return "badge";
+      }
+
+      function openDetail(s) {
+        const files = s.files || [];
+        mTitle.textContent = `Sesi ${formatSeq(s)} · ${s.event_name || "RustBooth"}`;
+        mBody.innerHTML = `
+          <div class="detail-meta-grid">
+            <div class="detail-meta-item"><label>No. Urut</label><div class="tabular">${RB.esc(formatSeq(s))}</div></div>
+            <div class="detail-meta-item"><label>Token Galeri</label><div class="mono">${RB.esc(s.gallery_token)}</div></div>
+            <div class="detail-meta-item"><label>Template</label><div>${RB.esc(s.template_name || "-")}</div></div>
+            <div class="detail-meta-item"><label>Status</label><div><span class="${statusBadgeClass(s.status)}">${RB.esc(s.status)}</span></div></div>
+            <div class="detail-meta-item"><label>Jumlah File</label><div>${files.length} file (${RB.formatBytes(s.total_bytes || 0)})</div></div>
+            <div class="detail-meta-item"><label>Dibuat</label><div>${RB.esc(RB.formatDateID(s.created_at))}</div></div>
           </div>
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;">
-            <strong class="mono">#${RB.esc(s.session_code)}</strong>
-            <span class="badge">${RB.esc(s.status)}</span>
+
+          <div class="detail-qr-row">
+            <img src="/api/sessions/${encodeURIComponent(s.id)}/qr.svg" alt="QR Code ${RB.esc(s.gallery_token)}" />
+            <div style="flex:1;min-width:200px;">
+              <div style="font-weight:600;font-size:0.9rem;">Link Galeri Publik</div>
+              <div class="mono" style="font-size:0.78rem;color:var(--text-muted);word-break:break-all;margin:0.2rem 0 0.55rem;">${RB.esc(s.gallery_url)}</div>
+              <div style="display:flex;gap:0.45rem;flex-wrap:wrap;">
+                <a class="btn btn-sm btn-primary" href="${RB.esc(s.gallery_url)}" target="_blank" rel="noopener">Buka Galeri</a>
+                <button type="button" class="btn btn-sm" id="m-btn-copy">Salin Link</button>
+                <a class="btn btn-sm" href="/api/sessions/${encodeURIComponent(s.id)}/qr.png" download="qr-${RB.esc(s.gallery_token)}.png">Unduh QR</a>
+                <button type="button" class="btn btn-sm btn-danger" id="m-btn-del">Hapus Sesi</button>
+              </div>
+            </div>
           </div>
-          <div style="font-size:0.8rem;color:var(--text-muted);">${RB.formatDateID(s.created_at)} · ${RB.formatBytes(s.total_bytes || 0)}</div>
-          <div style="display:flex;gap:0.4rem;flex-wrap:wrap;margin-top:auto;">
-            <a class="btn btn-sm btn-primary" href="${RB.esc(s.public_url)}" target="_blank" rel="noopener">Galeri</a>
-            <button type="button" class="btn btn-sm" onclick="RB.copyText('${RB.esc(s.public_url)}')">Salin Link</button>
-          </div>
-        </article>
-      `).join("");
+
+          <h3 style="margin:1rem 0 0.35rem;font-size:0.92rem;">File Sesi (${files.length})</h3>
+          ${files.length ? `
+            <div class="detail-files">
+              ${files.map(f => `
+                <div class="detail-file-card">
+                  <a href="${RB.esc(fileUrl(s.id, f.filename))}" target="_blank" rel="noopener">
+                    <img src="${RB.esc(fileUrl(s.id, f.filename))}" alt="${RB.esc(f.filename)}" loading="lazy" />
+                  </a>
+                  <div style="font-size:0.8rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${RB.esc(kindLabel(f))}</div>
+                  <div style="font-size:0.73rem;color:var(--text-muted);display:flex;justify-content:space-between;">
+                    <span>${RB.esc(f.filename)}</span>
+                    <span>${RB.formatBytes(f.size_bytes)}</span>
+                  </div>
+                  <a class="btn btn-sm" href="${RB.esc(fileUrl(s.id, f.filename, true))}" download="${RB.esc(f.filename)}">Unduh</a>
+                </div>
+              `).join("")}
+            </div>
+          ` : `<p style="color:var(--text-muted);font-size:0.85rem;">Belum ada file yang diunggah pada sesi ini.</p>`}
+        `;
+        document.getElementById("m-btn-copy").onclick = () => RB.copyText(s.gallery_url);
+        document.getElementById("m-btn-del").onclick = () => deleteSession(s);
+        modal.hidden = false;
+      }
+
+      function closeModal() {
+        modal.hidden = true;
+      }
+
+      document.getElementById("btn-close-modal").addEventListener("click", closeModal);
+      modal.addEventListener("click", (e) => { if (e.target === modal) closeModal(); });
+
+      async function deleteSession(s) {
+        if (!confirm(`Hapus sesi ${formatSeq(s)} (${s.gallery_token}) beserta seluruh file fotonya?`)) return;
+        try {
+          const res = await RB.apiFetch(`/api/sessions/${encodeURIComponent(s.id)}`, { method: "DELETE" });
+          if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.error || "Gagal menghapus sesi.");
+          }
+          RB.toast(`Sesi ${formatSeq(s)} dihapus.`, "success");
+          closeModal();
+          await loadSessions();
+        } catch (err) {
+          RB.toast(err.message, "danger");
+        }
+      }
+
+      function render() {
+        const q = searchEl.value.trim().toLowerCase();
+        const st = statusEl.value;
+        const filtered = allSessions.filter(s => {
+          if (st !== "all" && s.status !== st) return false;
+          if (!q) return true;
+          return (
+            String(s.seq_number || "").includes(q) ||
+            `#${s.seq_number || ""}`.includes(q) ||
+            (s.gallery_token || "").toLowerCase().includes(q) ||
+            (s.event_name || "").toLowerCase().includes(q) ||
+            (s.template_name || "").toLowerCase().includes(q)
+          );
+        });
+        countEl.textContent = `${filtered.length} sesi`;
+
+        if (!filtered.length) {
+          grid.innerHTML = `<div class="card" style="grid-column:1/-1;color:var(--text-muted);text-align:center;padding:2rem;">Tidak ada sesi foto yang cocok.</div>`;
+          return;
+        }
+
+        grid.innerHTML = "";
+        filtered.forEach(s => {
+          const card = document.createElement("article");
+          card.className = "card session-card";
+          const pf = previewFileOf(s);
+          const thumbHtml = pf
+            ? `<img src="${RB.esc(fileUrl(s.id, pf.filename))}" alt="Preview ${RB.esc(formatSeq(s))}" loading="lazy" />`
+            : `<span>Tanpa preview</span>`;
+          card.innerHTML = `
+            <div class="session-thumb" style="cursor:pointer;" title="Klik untuk lihat detail">${thumbHtml}</div>
+            <div class="session-id-row">
+              <div>
+                <span class="session-seq tabular">Sesi ${RB.esc(formatSeq(s))}</span>
+                <span class="session-token"> · ${RB.esc(s.gallery_token)}</span>
+              </div>
+              <span class="${statusBadgeClass(s.status)}">${RB.esc(s.status)}</span>
+            </div>
+            <div style="font-size:0.84rem;font-weight:500;">${RB.esc(s.event_name || "RustBooth Session")}</div>
+            <div style="font-size:0.78rem;color:var(--text-muted);">
+              ${RB.esc(s.template_name || "-")} · ${(s.files || []).length} file · ${RB.formatBytes(s.total_bytes || 0)}<br/>
+              ${RB.esc(RB.formatDateID(s.created_at))}
+            </div>
+            <div style="display:flex;gap:0.4rem;flex-wrap:wrap;margin-top:auto;">
+              <button type="button" class="btn btn-sm btn-primary btn-detail">Detail</button>
+              <a class="btn btn-sm" href="${RB.esc(s.gallery_url)}" target="_blank" rel="noopener">Galeri</a>
+              <button type="button" class="btn btn-sm btn-copy">Salin Link</button>
+              <button type="button" class="btn btn-sm btn-danger btn-del" aria-label="Hapus">${RB.icon("trash", 14)}</button>
+            </div>
+          `;
+          card.querySelector(".session-thumb").onclick = () => openDetail(s);
+          card.querySelector(".btn-detail").onclick = () => openDetail(s);
+          card.querySelector(".btn-copy").onclick = () => RB.copyText(s.gallery_url);
+          card.querySelector(".btn-del").onclick = () => deleteSession(s);
+          grid.appendChild(card);
+        });
+      }
+
+      async function loadSessions() {
+        grid.innerHTML = `<div class="card" style="grid-column:1/-1;color:var(--text-muted);">Memuat sesi...</div>`;
+        try {
+          const res = await RB.apiFetch("/api/sessions?limit=300");
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          allSessions = await res.json();
+          render();
+        } catch (err) {
+          grid.innerHTML = `<div class="card" style="grid-column:1/-1;color:var(--danger);">Gagal memuat sesi: ${RB.esc(err.message)}</div>`;
+        }
+      }
+
+      searchEl.addEventListener("input", render);
+      statusEl.addEventListener("change", render);
+      document.getElementById("btn-refresh").addEventListener("click", loadSessions);
+
+      await loadSessions();
     })();
   </script>
 </body>

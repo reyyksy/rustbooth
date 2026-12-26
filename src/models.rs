@@ -14,14 +14,33 @@ pub struct CanvasSpec {
     pub border_width: Option<f32>,
     #[serde(default)]
     pub corner_radius: Option<f32>,
+    #[serde(default = "default_overlay_layer")]
+    pub overlay_layer: String, // "over" | "under"
+    #[serde(default = "default_overlay_fit")]
+    pub overlay_fit: String, // "fill" | "cover" | "contain"
+    #[serde(default = "default_opacity")]
+    pub overlay_opacity: f32,
 }
 
 fn default_bg() -> String {
     "#FAF9F5".to_string()
 }
 
+fn default_overlay_layer() -> String {
+    "over".to_string()
+}
+
+fn default_overlay_fit() -> String {
+    "fill".to_string()
+}
+
+fn default_elem_id() -> String {
+    uuid::Uuid::new_v4().to_string()[..8].to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PhotoSlot {
+    #[serde(default = "default_elem_id")]
     pub id: String,
     pub x: f32,
     pub y: f32,
@@ -47,10 +66,12 @@ fn default_fit() -> String {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TextElement {
+    #[serde(default = "default_elem_id")]
     pub id: String,
     pub text: String,
     pub x: f32,
     pub y: f32,
+    #[serde(default = "default_text_size")]
     pub size: f32,
     #[serde(default = "default_text_color")]
     pub color: String,
@@ -62,6 +83,10 @@ pub struct TextElement {
     pub weight: String,
     #[serde(default)]
     pub letter_spacing: f32,
+}
+
+fn default_text_size() -> f32 {
+    24.0
 }
 
 fn default_text_color() -> String {
@@ -257,6 +282,10 @@ pub struct TemplateRecord {
     pub spec: TemplateSpec,
     pub overlay_file: Option<String>,
     pub logo_file: Option<String>,
+    #[serde(default)]
+    pub overlay_url: Option<String>,
+    #[serde(default)]
+    pub logo_url: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -273,6 +302,8 @@ pub struct SessionFileRecord {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SessionRecord {
     pub id: String,
+    #[serde(default)]
+    pub seq_number: i64,
     pub gallery_token: String,
     pub gallery_url: String,
     pub event_name: String,
@@ -350,6 +381,7 @@ pub struct StorageStats {
     pub ready_sessions: i64,
     pub pending_sessions: i64,
     pub total_templates: i64,
+    pub total_files: i64,
     pub total_bytes_db: i64,
     pub sessions_disk_bytes: u64,
     pub templates_disk_bytes: u64,

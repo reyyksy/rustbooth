@@ -12,60 +12,154 @@
     <div class="page-header">
       <div>
         <h1>Pengaturan &amp; Storage</h1>
-        <p>Pantau penggunaan penyimpanan VPS, retensi sesi, dan konfigurasi URL publik galeri untuk QR Code.</p>
+        <p>Pantau penggunaan penyimpanan VPS, retensi sesi, cleanup otomatis, dan URL publik galeri untuk QR Code.</p>
+      </div>
+      <div style="display:flex;gap:0.5rem;">
+        <button type="button" class="btn btn-sm" id="btn-refresh">Refresh Statistik</button>
       </div>
     </div>
 
     <div class="stats-grid" id="stats-grid"></div>
 
-    <section class="card" style="max-width:680px;">
-      <h2 class="card-title">Konfigurasi QR Code &amp; Default Sesi</h2>
-      <form id="settings-form" style="display:flex;flex-direction:column;gap:0.85rem;">
-        <div class="field">
-          <label for="s-public-url">URL Publik Galeri (Port 8081 / Tujuan QR Code)</label>
-          <input class="input" id="s-public-url" type="text" placeholder="https://8081-agrgkvavyhvpuqzr6fekvp7k7a.instabox.tech" />
-          <span class="field-hint">
-            Masukkan link forward port 8081 kamu. Semua QR Code baru akan mengarah ke <code>&lt;URL&gt;/p/&lt;token&gt;</code>.
-            <a id="s-open-8081" href="https://8081-agrgkvavyhvpuqzr6fekvp7k7a.instabox.tech" target="_blank" rel="noopener">Buka Port 8081 ↗</a>
-          </span>
-        </div>
-        <div class="form-grid">
-          <div class="field">
-            <label for="s-event">Nama Acara Default</label>
-            <input class="input" id="s-event" type="text" placeholder="RustBooth Session" />
-          </div>
-          <div class="field">
-            <label for="s-retention">Retensi Sesi (hari)</label>
-            <input class="input" id="s-retention" type="number" min="1" max="365" value="30" />
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:1.15rem;align-items:start;">
+      <section class="card">
+        <h2 class="card-title">Konfigurasi QR Code &amp; Default Sesi</h2>
+        <div class="banner banner-warning" id="role-notice" hidden>
+          <div class="banner-body">
+            Akun Anda berstatus <strong>Operator</strong>. Perubahan pengaturan &amp; cleanup hanya bisa dilakukan oleh akun <strong>Admin</strong>.
           </div>
         </div>
-        <div style="display:flex;justify-content:flex-end;gap:0.5rem;">
-          <button type="submit" class="btn btn-primary" id="btn-save-settings">Simpan Pengaturan</button>
-        </div>
-      </form>
-    </section>
+        <form id="settings-form" style="display:flex;flex-direction:column;gap:0.85rem;">
+          <div class="field">
+            <label for="s-public-url">URL Publik Galeri (Tujuan QR Code)</label>
+            <input class="input" id="s-public-url" type="text" placeholder="Kosongkan untuk deteksi otomatis dari host saat ini" />
+            <span class="field-hint">
+              URL aktif saat ini: <code id="s-resolved-url">-</code>
+              · <a id="s-open-gallery" href="#" target="_blank" rel="noopener">Buka Galeri ↗</a>
+            </span>
+          </div>
+          <div class="form-grid">
+            <div class="field">
+              <label for="s-event">Nama Acara Default</label>
+              <input class="input" id="s-event" type="text" placeholder="RustBooth Session" />
+            </div>
+            <div class="field">
+              <label for="s-countdown">Countdown Default (detik)</label>
+              <input class="input" id="s-countdown" type="number" min="1" max="15" value="3" />
+            </div>
+          </div>
+          <div class="form-grid">
+            <div class="field">
+              <label for="s-retention">Retensi Sesi (hari)</label>
+              <input class="input" id="s-retention" type="number" min="0" max="3650" value="30" />
+              <span class="field-hint">Isi 0 jika tidak ingin kedaluwarsa otomatis.</span>
+            </div>
+            <div class="field">
+              <label>Batas Upload Server</label>
+              <input class="input" id="s-max-upload" type="text" disabled value="-" />
+            </div>
+          </div>
+          <div class="switch-row">
+            <label for="s-gif-default">Aktifkan pembuatan GIF animasi secara default</label>
+            <input type="checkbox" id="s-gif-default" checked />
+          </div>
+          <div class="switch-row">
+            <label for="s-auto-cleanup">Aktifkan auto-cleanup sesi kedaluwarsa</label>
+            <input type="checkbox" id="s-auto-cleanup" checked />
+          </div>
+          <div style="display:flex;justify-content:flex-end;gap:0.5rem;">
+            <button type="submit" class="btn btn-primary" id="btn-save-settings">Simpan Pengaturan</button>
+          </div>
+        </form>
+      </section>
+
+      <div style="display:flex;flex-direction:column;gap:1.15rem;">
+        <section class="card">
+          <h2 class="card-title">Rincian Disk &amp; Runtime</h2>
+          <div class="table-wrap">
+            <table class="table">
+              <tbody>
+                <tr><td>Sesi Ready / Pending</td><td class="tabular" id="d-ses-split" style="text-align:right;font-weight:600;">-</td></tr>
+                <tr><td>Total Template</td><td class="tabular" id="d-tpl-count" style="text-align:right;font-weight:600;">-</td></tr>
+                <tr><td>Folder Sesi (Disk)</td><td class="tabular" id="d-ses-disk" style="text-align:right;font-weight:600;">-</td></tr>
+                <tr><td>Asset Template (Disk)</td><td class="tabular" id="d-tpl-disk" style="text-align:right;font-weight:600;">-</td></tr>
+                <tr><td>Tercatat di Database</td><td class="tabular" id="d-db-bytes" style="text-align:right;font-weight:600;">-</td></tr>
+                <tr><td>Port Operator / Galeri</td><td class="mono" id="d-ports" style="text-align:right;font-weight:600;">-</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2 class="card-title">Pemeliharaan Storage (Cleanup)</h2>
+          <p style="font-size:0.84rem;color:var(--text-muted);margin:0 0 0.85rem;">
+            Hapus sesi foto yang sudah melewati masa retensi atau lebih tua dari jumlah hari tertentu untuk menghemat ruang disk VPS.
+          </p>
+          <div style="display:flex;flex-wrap:wrap;gap:0.55rem;align-items:flex-end;">
+            <div class="field" style="width:160px;">
+              <label for="cleanup-days">Lebih tua dari (hari)</label>
+              <input class="input" id="cleanup-days" type="number" min="1" max="3650" placeholder="Kosong = expired" />
+            </div>
+            <button type="button" class="btn btn-danger" id="btn-cleanup">Bersihkan Sesi Lama</button>
+          </div>
+        </section>
+      </div>
+    </div>
   </main>
   <script src="/assets/common.js"></script>
   <script>
     (async function () {
-      await RB.mountShell("settings");
+      const me = await RB.mountShell("settings");
+      const isAdmin = me && me.role === "admin";
+      if (!isAdmin) {
+        document.getElementById("role-notice").hidden = false;
+        document.getElementById("btn-save-settings").disabled = true;
+        document.getElementById("btn-cleanup").disabled = true;
+      }
 
-      const statsRes = await RB.apiFetch("/api/storage/stats");
-      const st = await statsRes.json();
-      document.getElementById("stats-grid").innerHTML = `
-        <div class="stat-card"><div class="stat-label">Total Sesi</div><div class="stat-value">${st.session_count ?? 0}</div></div>
-        <div class="stat-card"><div class="stat-label">Total File</div><div class="stat-value">${st.file_count ?? 0}</div></div>
-        <div class="stat-card"><div class="stat-label">Pemakaian Disk</div><div class="stat-value">${RB.formatBytes(st.total_bytes || 0)}</div></div>
-        <div class="stat-card"><div class="stat-label">Port Aktif</div><div class="stat-value">8080 / 8081</div></div>
-      `;
+      function updateResolvedLink(url) {
+        const safe = url || `${window.location.protocol}//${window.location.hostname}:8081`;
+        document.getElementById("s-resolved-url").textContent = safe;
+        document.getElementById("s-open-gallery").href = safe;
+      }
 
-      const setRes = await RB.apiFetch("/api/settings");
-      if (setRes.ok) {
-        const s = await setRes.json();
+      async function loadStats() {
+        const statsRes = await RB.apiFetch("/api/storage/stats");
+        if (!statsRes.ok) return;
+        const st = await statsRes.json();
+        document.getElementById("stats-grid").innerHTML = `
+          <div class="stat-card"><div class="stat-label">Total Sesi</div><div class="stat-value">${st.total_sessions ?? 0}</div></div>
+          <div class="stat-card"><div class="stat-label">Total File</div><div class="stat-value">${st.total_files ?? 0}</div></div>
+          <div class="stat-card"><div class="stat-label">Total Disk Data</div><div class="stat-value">${RB.formatBytes(st.data_disk_bytes ?? 0)}</div></div>
+          <div class="stat-card"><div class="stat-label">Total Template</div><div class="stat-value">${st.total_templates ?? 0}</div></div>
+        `;
+        document.getElementById("d-ses-split").textContent = `${st.ready_sessions ?? 0} ready / ${st.pending_sessions ?? 0} pending`;
+        document.getElementById("d-tpl-count").textContent = String(st.total_templates ?? 0);
+        document.getElementById("d-ses-disk").textContent = RB.formatBytes(st.sessions_disk_bytes ?? 0);
+        document.getElementById("d-tpl-disk").textContent = RB.formatBytes(st.templates_disk_bytes ?? 0);
+        document.getElementById("d-db-bytes").textContent = RB.formatBytes(st.total_bytes_db ?? 0);
+      }
+
+      async function loadSettings() {
+        const setRes = await RB.apiFetch("/api/settings");
+        if (!setRes.ok) return;
+        const data = await setRes.json();
+        const s = data.settings || {};
         document.getElementById("s-public-url").value = s.public_base_url || "";
         document.getElementById("s-event").value = s.default_event_name || "RustBooth Session";
+        document.getElementById("s-countdown").value = s.default_countdown_sec ?? 3;
         document.getElementById("s-retention").value = s.retention_days ?? 30;
+        document.getElementById("s-gif-default").checked = s.gif_enabled_default !== false;
+        document.getElementById("s-auto-cleanup").checked = s.auto_cleanup_enabled !== false;
+        document.getElementById("s-max-upload").value = `${data.max_upload_mb ?? "-"} MB`;
+        document.getElementById("d-ports").textContent = `${data.operator_port ?? 8080} / ${data.gallery_port ?? 8081}`;
+        updateResolvedLink(data.resolved_public_base_url);
       }
+
+      document.getElementById("btn-refresh").addEventListener("click", async () => {
+        await Promise.all([loadStats(), loadSettings()]);
+        RB.toast("Statistik diperbarui.", "success", 1800);
+      });
 
       document.getElementById("settings-form").addEventListener("submit", async (e) => {
         e.preventDefault();
@@ -77,20 +171,50 @@
             json: {
               public_base_url: document.getElementById("s-public-url").value.trim(),
               default_event_name: document.getElementById("s-event").value.trim() || "RustBooth Session",
-              default_countdown_sec: 3,
-              retention_days: Number(document.getElementById("s-retention").value) || 30,
-              gif_enabled_default: true,
-              auto_cleanup_enabled: true,
+              default_countdown_sec: Number(document.getElementById("s-countdown").value) || 3,
+              retention_days: Math.max(0, Number(document.getElementById("s-retention").value) || 0),
+              gif_enabled_default: document.getElementById("s-gif-default").checked,
+              auto_cleanup_enabled: document.getElementById("s-auto-cleanup").checked,
             },
           });
-          if (!res.ok) throw new Error("Gagal menyimpan pengaturan.");
+          const body = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(body.error || "Gagal menyimpan pengaturan.");
+          updateResolvedLink(body.resolved_public_base_url);
           RB.toast("Pengaturan disimpan!", "success");
         } catch (err) {
           RB.toast(err.message, "danger");
         } finally {
-          btn.disabled = false;
+          if (isAdmin) btn.disabled = false;
         }
       });
+
+      document.getElementById("btn-cleanup").addEventListener("click", async () => {
+        const rawDays = document.getElementById("cleanup-days").value.trim();
+        const payload = rawDays ? { older_than_days: Number(rawDays) } : {};
+        const desc = rawDays
+          ? `lebih tua dari ${rawDays} hari`
+          : "yang sudah kedaluwarsa";
+        if (!confirm(`Hapus semua sesi foto ${desc}? Tindakan ini tidak dapat dibatalkan.`)) return;
+
+        const btn = document.getElementById("btn-cleanup");
+        btn.disabled = true;
+        try {
+          const res = await RB.apiFetch("/api/storage/cleanup", {
+            method: "POST",
+            json: payload,
+          });
+          const body = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(body.error || "Gagal membersihkan storage.");
+          RB.toast(`Berhasil menghapus ${body.deleted_sessions ?? 0} sesi.`, "success");
+          await loadStats();
+        } catch (err) {
+          RB.toast(err.message, "danger");
+        } finally {
+          if (isAdmin) btn.disabled = false;
+        }
+      });
+
+      await Promise.all([loadStats(), loadSettings()]);
     })();
   </script>
 </body>

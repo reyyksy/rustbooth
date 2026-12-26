@@ -742,7 +742,7 @@ async fn api_create_session(
     let session_id = Uuid::new_v4().to_string();
     let gallery_token = generate_base62_token(12); // ~71 bits entropy
 
-    if let Err(e) = state.db.create_session(
+    let seq_number = match state.db.create_session(
         &session_id,
         &gallery_token,
         &event_name,
@@ -753,8 +753,9 @@ async fn api_create_session(
         payload.filter_used.trim(),
         settings.retention_days,
     ) {
-        return json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string());
-    }
+        Ok(n) => n,
+        Err(e) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    };
 
     let public_base = state.resolve_public_base(&headers);
     let gallery_url = format!("{}/p/{gallery_token}", public_base.trim_end_matches('/'));
@@ -764,6 +765,7 @@ async fn api_create_session(
             StatusCode::CREATED,
             Json(json!({
                 "session_id": session_id,
+                "seq_number": seq_number,
                 "gallery_token": gallery_token,
                 "gallery_url": gallery_url,
                 "qr_svg_url": format!("/api/sessions/{session_id}/qr.svg"),
@@ -1013,10 +1015,17 @@ async fn api_session_qr_png(
     }
 }
 
+#[derive(Deserialize)]
+struct SessionFileQuery {
+    #[serde(default)]
+    download: Option<String>,
+}
+
 async fn api_serve_session_file(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path((id, filename)): Path<(String, String)>,
+    Query(q): Query<SessionFileQuery>,
 ) -> Response {
     if let Err(r) = require_auth(&state, &headers, false) {
         return r;
@@ -1033,13 +1042,17 @@ async fn api_serve_session_file(
         Err(_) => return json_error(StatusCode::NOT_FOUND, "File gagal dibaca."),
     };
     let ctype = content_type_for_filename(&filename);
-    add_security_headers(
-        Response::builder()
-            .status(StatusCode::OK)
-            .header(header::CONTENT_TYPE, ctype)
-            .body(Body::from(bytes))
-            .unwrap(),
-    )
+    let mut builder = Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, ctype);
+    if q.download.as_deref() == Some("1") {
+        let dl_name = format!("rustbooth-{filename}");
+        builder = builder.header(
+            header::CONTENT_DISPOSITION,
+            format!("attachment; filename=\"{dl_name}\""),
+        );
+    }
+    add_security_headers(builder.body(Body::from(bytes)).unwrap())
 }
 
 // ---- Settings & Storage ----
@@ -1100,6 +1113,7 @@ async fn api_storage_stats(State(state): State<AppState>, headers: HeaderMap) ->
     }
     let (total_sessions, ready_sessions, pending_sessions, total_templates, total_bytes_db) =
         state.db.count_summary().unwrap_or((0, 0, 0, 0, 0));
+    let total_files = state.db.count_session_files().unwrap_or(0);
     let sessions_disk = dir_size_bytes(&state.config.sessions_dir());
     let templates_disk = dir_size_bytes(&state.config.templates_dir());
     let data_disk = dir_size_bytes(&state.config.data_dir);
@@ -1109,6 +1123,7 @@ async fn api_storage_stats(State(state): State<AppState>, headers: HeaderMap) ->
         ready_sessions,
         pending_sessions,
         total_templates,
+        total_files,
         total_bytes_db,
         sessions_disk_bytes: sessions_disk,
         templates_disk_bytes: templates_disk,

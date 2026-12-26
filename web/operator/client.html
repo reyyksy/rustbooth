@@ -7,65 +7,189 @@
   <style>
     :root { --bg:#0D0D0C; --surface:#1A1918; --text:#FAF9F5; --muted:#9E998E; --accent:#D97757; }
     * { box-sizing:border-box; }
-    html, body { margin:0; padding:0; width:100%; height:100%; background:var(--bg); color:var(--text); font-family:system-ui,-apple-system,sans-serif; overflow:hidden; }
-    .stage { position:relative; width:100vw; height:100vh; display:flex; align-items:center; justify-content:center; padding:1rem; gap:1rem; }
-    #live-cam-img { width:100%; height:100%; object-fit:cover; border-radius:14px; display:none; }
-    #client-img { max-width:100%; max-height:100%; object-fit:contain; border-radius:14px; box-shadow:0 20px 60px rgba(0,0,0,0.6); display:none; }
-    .split-mode #live-cam-img { width:58%; height:100%; }
-    .split-mode #client-img { width:40%; height:auto; max-height:94%; }
-    .idle { text-align:center; max-width:480px; }
-    .idle h1 { margin:0 0 0.5rem; font-size:2rem; letter-spacing:-0.02em; }
-    .idle p { margin:0; color:var(--muted); font-size:1.05rem; }
-    .countdown-big { position:fixed; inset:0; display:none; align-items:center; justify-content:center; background:rgba(13,13,12,0.38); pointer-events:none; font-size:clamp(7rem, 22vw, 15rem); font-weight:800; color:#FAF9F5; text-shadow:0 12px 48px rgba(0,0,0,0.8); z-index:20; }
+    html, body {
+      margin:0; padding:0;
+      width:100vw; height:100vh;
+      background:var(--bg); color:var(--text);
+      font-family:system-ui,-apple-system,sans-serif;
+      overflow:hidden;
+    }
+    .stage {
+      position:fixed; inset:0;
+      width:100vw; height:100vh;
+      display:flex; align-items:center; justify-content:center;
+      background:var(--bg);
+      overflow:hidden;
+    }
+    #live-cam-img {
+      width:100vw; height:100vh;
+      object-fit:cover;
+      display:none;
+    }
+    .result-wrap {
+      width:100vw; height:100vh;
+      padding:2.2rem 2rem;
+      display:none;
+      align-items:center; justify-content:center;
+      gap:2rem;
+      background:radial-gradient(circle at center, #1F1E1C 0%, #0D0D0C 100%);
+    }
+    .result-wrap.show { display:flex; }
+    #raw-img, #client-img {
+      max-width:100%;
+      max-height:100%;
+      width:auto;
+      height:auto;
+      object-fit:contain;
+      border-radius:14px;
+      box-shadow:0 24px 64px rgba(0,0,0,0.65);
+    }
+    .idle { text-align:center; max-width:520px; padding:1.5rem; }
+    .idle h1 { margin:0 0 0.5rem; font-size:clamp(2rem, 5vw, 3rem); letter-spacing:-0.02em; }
+    .idle p { margin:0; color:var(--muted); font-size:1.1rem; }
+
+    .countdown-big {
+      position:fixed; inset:0;
+      display:none; align-items:center; justify-content:center;
+      background:rgba(13,13,12,0.34);
+      pointer-events:none;
+      font-size:clamp(8rem, 26vw, 18rem);
+      font-weight:800; color:#FAF9F5;
+      text-shadow:0 12px 48px rgba(0,0,0,0.82);
+      z-index:20;
+    }
     .countdown-big.show { display:flex; }
-    .badge { position:fixed; top:1rem; left:1rem; background:rgba(20,20,19,0.82); border:1px solid #363430; color:var(--text); padding:0.4rem 0.85rem; border-radius:999px; font-size:0.85rem; font-weight:600; backdrop-filter:blur(8px); z-index:30; }
-    .top-actions { position:fixed; top:1rem; right:1rem; display:flex; gap:0.5rem; z-index:30; }
-    .ctrl-btn { background:rgba(20,20,19,0.82); border:1px solid #363430; color:var(--text); padding:0.4rem 0.85rem; border-radius:8px; font-size:0.82rem; cursor:pointer; }
+
+    .flash {
+      position:fixed; inset:0;
+      background:#FFFFFF; opacity:0; pointer-events:none;
+      transition:opacity 240ms ease-out; z-index:25;
+    }
+    .flash.on { opacity:0.9; transition:none; }
+
+    .badge {
+      position:fixed; top:1rem; left:1rem;
+      background:rgba(20,20,19,0.78);
+      border:1px solid rgba(255,255,255,0.14);
+      color:var(--text);
+      padding:0.4rem 0.9rem;
+      border-radius:999px;
+      font-size:0.86rem; font-weight:600;
+      backdrop-filter:blur(10px);
+      z-index:30;
+    }
+    .top-actions {
+      position:fixed; top:1rem; right:1rem;
+      display:flex; gap:0.5rem; z-index:30;
+      opacity:0.85; transition:opacity 180ms ease;
+    }
+    .top-actions:hover { opacity:1; }
+    .ctrl-btn {
+      background:rgba(20,20,19,0.78);
+      border:1px solid rgba(255,255,255,0.16);
+      color:var(--text);
+      padding:0.42rem 0.85rem;
+      border-radius:8px;
+      font-size:0.82rem; font-weight:500;
+      backdrop-filter:blur(10px);
+      cursor:pointer;
+    }
     .ctrl-btn:hover { border-color:var(--accent); }
-    .qr-box { position:fixed; bottom:1.25rem; right:1.25rem; background:#FFFFFF; padding:0.65rem; border-radius:12px; display:none; box-shadow:0 12px 32px rgba(0,0,0,0.5); text-align:center; z-index:30; }
-    .qr-box img { width:140px; height:140px; display:block; }
-    .qr-box span { display:block; color:#1A1918; font-size:0.78rem; font-weight:700; margin-top:0.25rem; }
+
+    .qr-panel {
+      display:none;
+      flex-direction:column;
+      align-items:center;
+      gap:0.65rem;
+      background:#FFFFFF;
+      color:#1A1918;
+      padding:1rem;
+      border-radius:16px;
+      box-shadow:0 18px 48px rgba(0,0,0,0.55);
+      flex-shrink:0;
+      text-align:center;
+    }
+    .qr-panel.show { display:flex; }
+    .qr-panel img { width:min(210px, 24vw); height:min(210px, 24vw); display:block; }
+    .qr-panel .qr-title { font-weight:800; font-size:1rem; }
+    .qr-panel .qr-sub { font-size:0.78rem; color:#5F5B53; max-width:210px; word-break:break-all; }
+
+    .raw-caption {
+      position:fixed; bottom:1.35rem; left:50%; transform:translateX(-50%);
+      background:rgba(20,20,19,0.82); border:1px solid rgba(255,255,255,0.16);
+      padding:0.45rem 1rem; border-radius:999px; font-size:0.9rem; font-weight:600;
+      backdrop-filter:blur(10px); display:none; z-index:30;
+    }
+    .raw-caption.show { display:block; }
+
+    @media (max-width: 720px) {
+      .result-wrap { flex-direction:column; gap:1rem; padding:3.5rem 1rem 1.25rem; }
+      #client-img { max-height:62vh; }
+      .qr-panel img { width:145px; height:145px; }
+    }
   </style>
 </head>
 <body>
   <div class="stage" id="stage">
     <div class="idle" id="idle-screen">
       <h1 id="idle-title">RustBooth</h1>
-      <p id="idle-sub">Menunggu kamera live atau foto dari operator...</p>
+      <p id="idle-sub">Menunggu kamera live dari operator...</p>
     </div>
-    <img id="live-cam-img" alt="Kamera Live" />
-    <img id="client-img" alt="Preview Hasil" />
+
+    <img id="live-cam-img" alt="Kamera Live Fullscreen" />
+
+    <div class="result-wrap" id="raw-wrap">
+      <img id="raw-img" alt="Preview Foto Mentah" />
+    </div>
+
+    <div class="result-wrap" id="final-wrap">
+      <img id="client-img" alt="Hasil Lengkap Template" />
+      <div class="qr-panel" id="qr-panel">
+        <img id="qr-img" alt="QR Code Galeri" />
+        <div class="qr-title">Scan untuk Unduh</div>
+        <div class="qr-sub" id="qr-code-text">Foto &amp; GIF</div>
+      </div>
+    </div>
   </div>
+
+  <div class="flash" id="flash-overlay"></div>
   <div class="countdown-big" id="countdown-big">3</div>
-  <div class="badge" id="status-badge">Tersinkron · Layar Client</div>
+  <div class="badge" id="status-badge">Siap · Layar Client</div>
+  <div class="raw-caption" id="raw-caption">Foto diambil!</div>
   <div class="top-actions">
     <button class="ctrl-btn" id="mode-btn" type="button">Mode: Otomatis</button>
     <button class="ctrl-btn" id="fs-btn" type="button">Fullscreen</button>
   </div>
-  <div class="qr-box" id="qr-box">
-    <img id="qr-img" alt="QR Code Galeri" />
-    <span>Scan untuk Unduh</span>
-  </div>
 
   <script>
-    const stage = document.getElementById("stage");
     const liveImg = document.getElementById("live-cam-img");
-    const img = document.getElementById("client-img");
-    const idle = document.getElementById("idle-screen");
-    const badge = document.getElementById("status-badge");
-    const qrBox = document.getElementById("qr-box");
+    const idleScreen = document.getElementById("idle-screen");
+    const rawWrap = document.getElementById("raw-wrap");
+    const rawImg = document.getElementById("raw-img");
+    const rawCaption = document.getElementById("raw-caption");
+    const finalWrap = document.getElementById("final-wrap");
+    const finalImg = document.getElementById("client-img");
+    const qrPanel = document.getElementById("qr-panel");
     const qrImg = document.getElementById("qr-img");
+    const qrCodeText = document.getElementById("qr-code-text");
+    const badge = document.getElementById("status-badge");
     const cdBig = document.getElementById("countdown-big");
+    const flashEl = document.getElementById("flash-overlay");
     const modeBtn = document.getElementById("mode-btn");
 
-    let displayMode = "auto"; // auto | live | result
-    let lastState = {};
+    // mode: auto | live | final
+    let displayMode = "auto";
+    // phase: idle | live | raw | final
+    let phase = "idle";
     let hasLiveFrame = false;
+    let hasFinal = false;
+    let hasQr = false;
+    let rawHideTimer = null;
 
     modeBtn.addEventListener("click", () => {
-      displayMode = displayMode === "auto" ? "live" : displayMode === "live" ? "result" : "auto";
-      modeBtn.textContent = `Mode: ${displayMode === "auto" ? "Otomatis" : displayMode === "live" ? "Kamera Live" : "Hasil Foto"}`;
-      renderLayout();
+      displayMode = displayMode === "auto" ? "live" : displayMode === "live" ? "final" : "auto";
+      modeBtn.textContent = `Mode: ${displayMode === "auto" ? "Otomatis" : displayMode === "live" ? "Kamera Live" : "Hasil Akhir"}`;
+      renderView();
     });
 
     document.getElementById("fs-btn").addEventListener("click", () => {
@@ -76,66 +200,140 @@
       }
     });
 
-    function renderLayout() {
-      const hasResult = Boolean(lastState.imageUrl);
-      const hasQr = Boolean(lastState.qrUrl);
+    function triggerFlash() {
+      flashEl.classList.add("on");
+      setTimeout(() => flashEl.classList.remove("on"), 120);
+    }
 
-      stage.classList.remove("split-mode");
+    function renderView() {
+      idleScreen.style.display = "none";
       liveImg.style.display = "none";
-      img.style.display = "none";
-      idle.style.display = "none";
+      rawWrap.classList.remove("show");
+      rawCaption.classList.remove("show");
+      finalWrap.classList.remove("show");
+      qrPanel.classList.toggle("show", hasQr);
 
-      if (displayMode === "live" && hasLiveFrame) {
-        liveImg.style.display = "block";
-      } else if (displayMode === "result" && hasResult) {
-        img.style.display = "block";
-      } else if (hasQr && hasResult) {
-        // Setelah QR jadi, tampilkan hasil foto penuh agar mudah dilihat client
-        img.style.display = "block";
-      } else if (hasLiveFrame && hasResult) {
-        // Saat sesi berlangsung, tampilkan split: kamera live + preview strip!
-        stage.classList.add("split-mode");
-        liveImg.style.display = "block";
-        img.style.display = "block";
+      if (displayMode === "live") {
+        if (hasLiveFrame) liveImg.style.display = "block";
+        else idleScreen.style.display = "block";
+        return;
+      }
+      if (displayMode === "final") {
+        if (hasFinal) finalWrap.classList.add("show");
+        else if (hasLiveFrame) liveImg.style.display = "block";
+        else idleScreen.style.display = "block";
+        return;
+      }
+
+      // Automatic flow:
+      // 1) After each shot -> show raw photo briefly fullscreen
+      // 2) After all slots done (or saved with QR) -> show final framed template + QR
+      // 3) While framing next shot -> fullscreen live camera
+      if (phase === "raw" && rawImg.src) {
+        rawWrap.classList.add("show");
+        rawCaption.classList.add("show");
+      } else if (phase === "final" && hasFinal) {
+        finalWrap.classList.add("show");
       } else if (hasLiveFrame) {
         liveImg.style.display = "block";
-      } else if (hasResult) {
-        img.style.display = "block";
+      } else if (hasFinal) {
+        finalWrap.classList.add("show");
       } else {
-        idle.style.display = "block";
+        idleScreen.style.display = "block";
       }
     }
 
     function applyState(data) {
       if (!data) return;
+
       if (data.type === "LIVE_FRAME") {
         if (data.frame) {
           liveImg.src = data.frame;
           hasLiveFrame = true;
-          renderLayout();
+          if (phase === "idle") phase = "live";
+          renderView();
         }
         return;
       }
+
       if (data.type === "COUNTDOWN") {
         if (data.value > 0) {
           cdBig.textContent = String(data.value);
           cdBig.classList.add("show");
+          // Saat countdown, selalu kembali ke kamera live
+          if (hasLiveFrame) phase = "live";
+          renderView();
         } else {
           cdBig.classList.remove("show");
         }
         return;
       }
-      lastState = { ...lastState, ...data };
-      if (data.statusText) badge.textContent = data.statusText;
+
+      if (data.type === "RAW_SHOT") {
+        clearTimeout(rawHideTimer);
+        triggerFlash();
+        rawImg.src = data.imageUrl || "";
+        rawCaption.textContent = data.caption || `Foto #${data.shotIndex || 1} dari ${data.totalSlots || "?"}`;
+        badge.textContent = rawCaption.textContent;
+        phase = "raw";
+        renderView();
+        if (!data.isComplete) {
+          rawHideTimer = setTimeout(() => {
+            if (phase === "raw") {
+              phase = hasLiveFrame ? "live" : "idle";
+              badge.textContent = `Bersiap untuk foto berikutnya...`;
+              renderView();
+            }
+          }, data.durationMs || 2600);
+        }
+        return;
+      }
+
+      if (data.type === "SESSION_RESET") {
+        clearTimeout(rawHideTimer);
+        hasFinal = false;
+        hasQr = false;
+        finalImg.src = "";
+        qrImg.src = "";
+        badge.textContent = data.statusText || "Siap · Sesi Baru";
+        if (data.eventName) document.getElementById("idle-title").textContent = data.eventName;
+        phase = hasLiveFrame ? "live" : "idle";
+        renderView();
+        return;
+      }
+
       if (data.eventName) document.getElementById("idle-title").textContent = data.eventName;
-      if (data.imageUrl !== undefined) img.src = data.imageUrl || "";
+      if (data.statusText) badge.textContent = data.statusText;
+
+      if (data.finalImageUrl) {
+        finalImg.src = data.finalImageUrl;
+        hasFinal = true;
+      } else if (data.imageUrl) {
+        finalImg.src = data.imageUrl;
+        hasFinal = true;
+      } else if (data.finalImageUrl === "" || data.imageUrl === "") {
+        hasFinal = false;
+        finalImg.src = "";
+      }
+
       if (data.qrUrl) {
         qrImg.src = data.qrUrl;
-        qrBox.style.display = "block";
+        hasQr = true;
+        qrCodeText.textContent = data.galleryToken ? `Kode #${data.galleryToken}` : "Scan QR untuk Foto & GIF";
       } else if (data.qrUrl === "") {
-        qrBox.style.display = "none";
+        hasQr = false;
+        qrImg.src = "";
       }
-      renderLayout();
+
+      if (data.phase === "final" || data.showFinal || (hasFinal && hasQr)) {
+        clearTimeout(rawHideTimer);
+        phase = "final";
+      } else if (data.phase === "live") {
+        phase = hasLiveFrame ? "live" : "idle";
+      } else if (!hasFinal && hasLiveFrame) {
+        phase = "live";
+      }
+      renderView();
     }
 
     const ch = new BroadcastChannel("rustbooth_client_screen");
